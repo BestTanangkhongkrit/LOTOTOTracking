@@ -1,0 +1,847 @@
+/**
+ * LOTOTO Safety Management - Production Express Application Factory
+ */
+
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const path = require('path');
+const bcrypt = require('bcryptjs');
+
+const LototoCalculationEngine = require('./calculation_engine');
+const { signToken, createAuthMiddleware } = require('./middleware/auth');
+
+const ALLOWED_ROLES = new Set(['OPERATOR', 'ADMIN']);
+const ALLOWED_USER_STATUS = new Set(['ACTIVE', 'INACTIVE', 'SUSPENDED']);
+const ALLOWED_ACTIONS = new Set(['APPROVE', 'REJECT', 'RETURN']);
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+function sanitizeText(val, maxLen = 1000) {
+  if (val === undefined || val === null) return '';
+  return String(val).trim().slice(0, maxLen);
+}
+
+function isValidIsoDate(val) {
+  if (!val) return false;
+  const d = new Date(val);
+  return !Number.isNaN(d.getTime());
+}
+
+function createApp({ config, db, storage }) {
+  const app = express();
+  const { requireAuth, requireAdmin } = createAuthMiddleware({ db, config });
+
+  app.disable('x-powered-by');
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        useDefaults: true,
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", 'https://cdn.tailwindcss.com'],
+          scriptSrcAttr: ["'unsafe-inline'"],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+          imgSrc: ["'self'", 'data:', 'blob:', 'https://*.blob.core.windows.net'],
+          connectSrc: ["'self'", 'https://*.blob.core.windows.net'],
+          upgradeInsecureRequests: null
+        }
+      }
+    })
+  );
+
+  if (config.corsOrigins && config.corsOrigins.length > 0) {
+    app.use(
+      cors({
+        origin(origin, cb) {
+          if (!origin || config.corsOrigins.includes(origin)) {
+            return cb(null, true);
+          }
+          return cb(new Error('Not allowed by CORS'));
+        }
+      })
+    );
+  } else {
+    app.use(cors());
+  }
+
+  app.use(express.json({ limit: '15mb' }));
+  app.use(express.static(path.join(__dirname, '..', 'frontend')));
+
+  function enrichRequestPhoto(reqItem) {
+    if (!reqItem) return reqItem;
+    if (reqItem.azure_blob_blobname && storage.isConfigured) {
+      return {
+        ...reqItem,
+        isolation_photo_url: storage.getReadSasUrl(reqItem.azure_blob_blobname, reqItem.isolation_photo_url)
+      };
+    }
+    return reqItem;
+  }
+
+  function ensureAuthAndDbReady(req, res, next) {
+    if (!config.isAuthConfigured) {
+      return res.status(503).json({
+        success: false,
+        message: 'ระบบยังไม่ได้ตั้งค่า JWT_SECRET บน Environment Variables'
+      });
+    }
+    if (!db.isConfigured) {
+      return res.status(503).json({
+        success: false,
+        message: 'ระบบยังไม่ได้ตั้งค่า Azure SQL Database บน Environment Variables'
+      });
+    }
+    return next();
+  }
+
+  // 1. Health & Readiness Status
+  app.get(
+    '/api/status',
+    asyncHandler(async (req, res) => {
+      const dbConnected = await db.checkHealth();
+      const missingConfig = config.getMissingConfigKeys();
+      const allReady = dbConnected && config.isAuthConfigured && storage.isConfigured;
+
+      res.status(dbConnected && config.isAuthConfigured ? 200 : 503).json({
+        status: allReady ? 'ONLINE' : 'MISCONFIGURED',
+        service: 'LOTOTO Safety System Backend (Production)',
+        timestamp: new Date().toISOString(),
+        databaseConnected: dbConnected,
+        azureStorageConnected: storage.isConfigured,
+        authConfigured: config.isAuthConfigured,
+        allowSelfRegister: config.auth.allowSelfRegister,
+        missingConfig
+      });
+    })
+  );
+
+  // 2. First-run Admin Setup Status
+  app.get(
+    '/api/auth/setup-status',
+    ensureAuthAndDbReady,
+    asyncHandler(async (req, res) => {
+      const totalUsers = await db.getUserCount();
+      res.json({
+        success: true,
+        needsSetup: totalUsers === 0,
+        allowSelfRegister: config.auth.allowSelfRegister
+      });
+    })
+  );
+
+  // 3. First-run Initial Admin Creation (Locked permanently once 1 user exists)
+  app.post(
+    '/api/auth/setup',
+    ensureAuthAndDbReady,
+    asyncHandler(async (req, res) => {
+      const totalUsers = await db.getUserCount();
+      if (totalUsers > 0) {
+        return res.status(403).json({
+          success: false,
+          message: 'ระบบมีการตั้งค่าผู้ดูแลระบบเริ่มต้นแล้ว กรุณาเข้าสู่ระบบตามปกติ'
+        });
+      }
+
+      const username = sanitizeText(req.body.username, 50);
+      const password = String(req.body.password || '');
+      const name = sanitizeText(req.body.name, 100);
+      const position = sanitizeText(req.body.position, 100);
+      const responsible_area = sanitizeText(req.body.responsible_area, 100);
+      const email = sanitizeText(req.body.email, 100) || null;
+      const phone = sanitizeText(req.body.phone, 20) || null;
+
+      if (!/^[a-zA-Z0-9._-]{3,50}$/.test(username)) {
+        return res.status(400).json({
+          success: false,
+          message: 'ชื่อผู้ใช้ต้องเป็นภาษาอังกฤษ ตัวเลข หรือ . _ - ความยาว 3-50 ตัวอักษร'
+        });
+      }
+      if (password.length < 6) {
+        return res.status(400).json({
+          success: false,
+          message: 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร'
+        });
+      }
+      if (!name || !position || !responsible_area) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณากรอกชื่อ ตำแหน่ง และพื้นที่รับผิดชอบให้ครบถ้วน'
+        });
+      }
+
+      const passwordHash = await bcrypt.hash(password, 12);
+      const user = await db.createUser({
+        id: `USR-${Date.now()}`,
+        username,
+        password_hash: passwordHash,
+        name,
+        position,
+        responsible_area,
+        role: 'ADMIN',
+        phone,
+        email,
+        status: 'ACTIVE'
+      });
+
+      const token = signToken(user, config.auth);
+      res.status(201).json({
+        success: true,
+        user,
+        token,
+        message: 'ตั้งค่าผู้ดูแลระบบคนแรกสำเร็จ'
+      });
+    })
+  );
+
+  // 4. Auth: Login
+  app.post(
+    '/api/auth/login',
+    ensureAuthAndDbReady,
+    asyncHandler(async (req, res) => {
+      const username = sanitizeText(req.body.username, 50);
+      const password = String(req.body.password || '');
+
+      if (!username || !password) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณากรอกชื่อผู้ใช้และรหัสผ่าน'
+        });
+      }
+
+      const userWithHash = await db.findUserByUsername(username);
+      if (!userWithHash) {
+        return res.status(401).json({
+          success: false,
+          message: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'
+        });
+      }
+
+      if (userWithHash.status !== 'ACTIVE') {
+        return res.status(403).json({
+          success: false,
+          message: 'บัญชีผู้ใช้งานนี้ถูกระงับหรือปิดการใช้งาน กรุณาติดต่อผู้ดูแลระบบ'
+        });
+      }
+
+      const isMatch = await bcrypt.compare(password, userWithHash.password_hash);
+      if (!isMatch) {
+        return res.status(401).json({
+          success: false,
+          message: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'
+        });
+      }
+
+      const { password_hash, ...safeUser } = userWithHash;
+      const token = signToken(safeUser, config.auth);
+      res.json({
+        success: true,
+        user: safeUser,
+        token
+      });
+    })
+  );
+
+  // 5. Auth: Public Registration (OPERATOR role only)
+  app.post(
+    '/api/auth/register',
+    ensureAuthAndDbReady,
+    asyncHandler(async (req, res) => {
+      if (!config.auth.allowSelfRegister) {
+        return res.status(403).json({
+          success: false,
+          message: 'ระบบปิดการลงทะเบียนด้วยตนเอง กรุณาติดต่อ Admin เพื่อสร้างบัญชี'
+        });
+      }
+
+      const username = sanitizeText(req.body.username, 50);
+      const password = String(req.body.password || '');
+      const name = sanitizeText(req.body.name, 100);
+      const position = sanitizeText(req.body.position, 100);
+      const responsible_area = sanitizeText(req.body.responsible_area, 100);
+      const email = sanitizeText(req.body.email, 100) || null;
+      const phone = sanitizeText(req.body.phone, 20) || null;
+
+      if (!/^[a-zA-Z0-9._-]{3,50}$/.test(username)) {
+        return res.status(400).json({
+          success: false,
+          message: 'ชื่อผู้ใช้ต้องเป็นภาษาอังกฤษ ตัวเลข หรือ . _ - ความยาว 3-50 ตัวอักษร'
+        });
+      }
+      if (password.length < 6) {
+        return res.status(400).json({
+          success: false,
+          message: 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร'
+        });
+      }
+      if (!name || !position || !responsible_area) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณากรอกข้อมูล ชื่อ ตำแหน่ง และพื้นที่รับผิดชอบให้ครบถ้วน'
+        });
+      }
+
+      const existing = await db.findUserByUsername(username);
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          message: 'ชื่อผู้ใช้นี้มีในระบบแล้ว'
+        });
+      }
+
+      const passwordHash = await bcrypt.hash(password, 12);
+      const user = await db.createUser({
+        id: `USR-${Date.now()}`,
+        username,
+        password_hash: passwordHash,
+        name,
+        position,
+        responsible_area,
+        role: 'OPERATOR',
+        phone,
+        email,
+        status: 'ACTIVE'
+      });
+
+      const token = signToken(user, config.auth);
+      res.status(201).json({
+        success: true,
+        user,
+        token,
+        message: 'ลงทะเบียนผู้ใช้งานสำเร็จ'
+      });
+    })
+  );
+
+  // 6. Auth: Current Profile
+  app.get('/api/auth/me', ensureAuthAndDbReady, requireAuth, (req, res) => {
+    res.json({ success: true, user: req.user });
+  });
+
+  // 7. Active Authorizers Directory (Any authenticated user for Request Form dropdown)
+  app.get(
+    '/api/users/approvers',
+    ensureAuthAndDbReady,
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const approvers = await db.listApprovers();
+      res.json({ success: true, approvers });
+    })
+  );
+
+  // 8. Users Management (Admin Only)
+  app.get(
+    '/api/users',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const users = await db.listUsers();
+      res.json({ success: true, users });
+    })
+  );
+
+  async function handleUpsertUser(req, res) {
+    const id = req.params.id || sanitizeText(req.body.id, 50);
+    const name = sanitizeText(req.body.name, 100);
+    const position = sanitizeText(req.body.position, 100);
+    const responsible_area = sanitizeText(req.body.responsible_area, 100);
+    const role = sanitizeText(req.body.role, 20).toUpperCase() || 'OPERATOR';
+    const phone = sanitizeText(req.body.phone, 20) || null;
+    const email = sanitizeText(req.body.email, 100) || null;
+    const status = sanitizeText(req.body.status, 20).toUpperCase() || 'ACTIVE';
+    const password = req.body.password !== undefined ? String(req.body.password) : '';
+
+    if (!name || !position || !responsible_area) {
+      return res.status(400).json({
+        success: false,
+        message: 'กรุณากรอกชื่อ ตำแหน่ง และพื้นที่รับผิดชอบให้ครบถ้วน'
+      });
+    }
+    if (!ALLOWED_ROLES.has(role)) {
+      return res.status(400).json({ success: false, message: 'สิทธิ์การใช้งาน (Role) ไม่ถูกต้อง' });
+    }
+    if (!ALLOWED_USER_STATUS.has(status)) {
+      return res.status(400).json({ success: false, message: 'สถานะผู้ใช้งานไม่ถูกต้อง' });
+    }
+
+    if (id) {
+      if (id === req.user.id && (role !== 'ADMIN' || status !== 'ACTIVE')) {
+        return res.status(400).json({
+          success: false,
+          message: 'ไม่สามารถลดสิทธิ์หรือปิดการใช้งานบัญชีที่กำลังล็อกอินอยู่ได้'
+        });
+      }
+
+      const updateFields = { name, position, responsible_area, role, phone, email, status };
+      if (password) {
+        if (password.length < 6) {
+          return res.status(400).json({
+            success: false,
+            message: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร'
+          });
+        }
+        updateFields.password_hash = await bcrypt.hash(password, 12);
+      }
+
+      const updated = await db.updateUser(id, updateFields);
+      if (!updated) {
+        return res.status(404).json({ success: false, message: 'ไม่พบผู้ใช้ที่ระบุ' });
+      }
+      return res.json({ success: true, user: updated, message: 'อัปเดตข้อมูลผู้ใช้งานเรียบร้อย' });
+    }
+
+    const username = sanitizeText(req.body.username, 50);
+    if (!/^[a-zA-Z0-9._-]{3,50}$/.test(username)) {
+      return res.status(400).json({
+        success: false,
+        message: 'ชื่อผู้ใช้ต้องเป็นภาษาอังกฤษ ตัวเลข หรือ . _ - ความยาว 3-50 ตัวอักษร'
+      });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'กรุณากำหนดรหัสผ่านอย่างน้อย 6 ตัวอักษร'
+      });
+    }
+
+    const duplicate = await db.findUserByUsername(username);
+    if (duplicate) {
+      return res.status(409).json({ success: false, message: 'ชื่อผู้ใช้นี้มีในระบบแล้ว' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    const created = await db.createUser({
+      id: `USR-${Date.now()}`,
+      username,
+      password_hash: passwordHash,
+      name,
+      position,
+      responsible_area,
+      role,
+      phone,
+      email,
+      status
+    });
+    return res.status(201).json({ success: true, user: created, message: 'เพิ่มผู้ใช้งานสำเร็จ' });
+  }
+
+  app.post('/api/users', ensureAuthAndDbReady, requireAuth, requireAdmin, asyncHandler(handleUpsertUser));
+  app.put('/api/users/:id', ensureAuthAndDbReady, requireAuth, requireAdmin, asyncHandler(handleUpsertUser));
+
+  // 9. LOTOTO Equipment
+  app.get(
+    '/api/equipment',
+    ensureAuthAndDbReady,
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const equipment = await db.listEquipment();
+      res.json({ success: true, equipment });
+    })
+  );
+
+  app.post(
+    '/api/equipment',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const lototo_code = sanitizeText(req.body.lototo_code, 50).toUpperCase();
+      const name = sanitizeText(req.body.name, 120);
+      const category = sanitizeText(req.body.category, 50);
+      const color = sanitizeText(req.body.color, 30) || null;
+      const storage_location = sanitizeText(req.body.storage_location, 100);
+      const notes = sanitizeText(req.body.notes, 255) || null;
+
+      if (!lototo_code || !name || !category || !storage_location) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณากรอกรหัส LOTOTO ชื่ออุปกรณ์ ประเภท และจุดจัดเก็บให้ครบถ้วน'
+        });
+      }
+
+      const existing = await db.findEquipmentByCode(lototo_code);
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          message: `รหัสอุปกรณ์ ${lototo_code} มีอยู่ในระบบแล้ว`
+        });
+      }
+
+      const created = await db.createEquipment({
+        id: `EQ-${Date.now()}`,
+        lototo_code,
+        name,
+        category,
+        color,
+        storage_location,
+        equipment_status: 'AVAILABLE',
+        image_azure_url: null,
+        notes
+      });
+
+      res.status(201).json({
+        success: true,
+        equipment: created,
+        message: 'เพิ่มอุปกรณ์ LOTOTO สำเร็จ'
+      });
+    })
+  );
+
+  // 10. Approval Requests
+  app.get(
+    '/api/requests',
+    ensureAuthAndDbReady,
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const requests = await db.listRequests();
+      res.json({
+        success: true,
+        requests: requests.map(enrichRequestPhoto)
+      });
+    })
+  );
+
+  app.get(
+    '/api/requests/:id/history',
+    ensureAuthAndDbReady,
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const history = await db.getRequestHistory(req.params.id);
+      res.json({ success: true, history });
+    })
+  );
+
+  app.post(
+    '/api/requests',
+    ensureAuthAndDbReady,
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const body = req.body || {};
+      const lototoCode = sanitizeText(body.lototo_code, 50);
+      const targetMachineTag = sanitizeText(body.target_machine_tag, 100);
+      const workDescription = sanitizeText(body.work_description, 1000);
+      const energyTypes = Array.isArray(body.energy_types)
+        ? body.energy_types.map(e => sanitizeText(e, 50)).filter(Boolean)
+        : [];
+      const startTime = body.start_time;
+      const expectedEndTime = body.expected_end_time;
+      const borrowerSignature = body.borrower_signature;
+
+      if (!lototoCode || !targetMachineTag || !workDescription) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณากรอกรหัส LOTOTO หมายเลขเครื่องจักร และรายละเอียดงานให้ครบถ้วน'
+        });
+      }
+      if (energyTypes.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณาเลือกชนิดของพลังงานอันตรายอย่างน้อย 1 รายการ'
+        });
+      }
+      if (!isValidIsoDate(startTime) || !isValidIsoDate(expectedEndTime)) {
+        return res.status(400).json({
+          success: false,
+          message: 'รูปแบบวันเวลาเริ่มและสิ้นสุดไม่ถูกต้อง'
+        });
+      }
+      if (new Date(expectedEndTime).getTime() <= new Date(startTime).getTime()) {
+        return res.status(400).json({
+          success: false,
+          message: 'วันเวลาคาดว่าจะแล้วเสร็จต้องมากกว่าวันเวลาเริ่มตัดแยก'
+        });
+      }
+      if (!borrowerSignature || !String(borrowerSignature).startsWith('data:image/')) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณาลงลายมือชื่อผู้ขอยืมก่อนส่งคำขอ'
+        });
+      }
+
+      const eq = await db.findEquipmentByCode(lototoCode);
+      if (!eq) {
+        return res.status(404).json({
+          success: false,
+          message: `ไม่พบอุปกรณ์ LOTOTO รหัส ${lototoCode} ในระบบ`
+        });
+      }
+      if (eq.equipment_status !== 'AVAILABLE') {
+        return res.status(409).json({
+          success: false,
+          message: `อุปกรณ์ ${lototoCode} ไม่พร้อมใช้งานในขณะนี้ (สถานะ: ${eq.equipment_status})`
+        });
+      }
+
+      // Check on-site dual signature pre-approval
+      let isPreApproved = false;
+      let validAuthorizer = null;
+      const wantsPreApprove = Boolean(body.lender_signature && body.approval_status === 'APPROVED');
+
+      if (wantsPreApprove) {
+        if (!String(body.lender_signature).startsWith('data:image/')) {
+          return res.status(400).json({
+            success: false,
+            message: 'รูปแบบลายมือชื่อผู้อนุญาตไม่ถูกต้อง'
+          });
+        }
+        if (!body.approver_id) {
+          return res.status(400).json({
+            success: false,
+            message: 'กรุณาเลือกผู้อนุญาต (หัวหน้างาน / เจ้าของพื้นที่)'
+          });
+        }
+
+        validAuthorizer = await db.findUserById(body.approver_id, true);
+        if (!validAuthorizer || validAuthorizer.role !== 'ADMIN' || validAuthorizer.status !== 'ACTIVE') {
+          return res.status(403).json({
+            success: false,
+            message: 'ผู้อนุญาตที่เลือกไม่มีสิทธิ์ Admin หรือบัญชีถูกระงับ'
+          });
+        }
+
+        // Require cryptographic verification of the authorizer unless the logged-in ADMIN is signing as themselves
+        if (req.user.id !== validAuthorizer.id) {
+          const approverPassword = String(body.approver_password || '');
+          if (!approverPassword) {
+            return res.status(403).json({
+              success: false,
+              message: 'กรุณากรอกรหัสผ่านของผู้อนุมัติเพื่อยืนยันการลงนามอนุมัติทันที'
+            });
+          }
+          const passwordOk = await bcrypt.compare(approverPassword, validAuthorizer.password_hash);
+          if (!passwordOk) {
+            return res.status(403).json({
+              success: false,
+              message: 'รหัสผ่านยืนยันของผู้อนุมัติไม่ถูกต้อง'
+            });
+          }
+        }
+        isPreApproved = true;
+      }
+
+      // Upload isolation photo to Microsoft Azure Blob Storage (required if photo provided)
+      let isolationPhotoUrl = null;
+      let azureContainer = null;
+      let azureBlobName = null;
+
+      if (body.photo_base64) {
+        const uploadRes = await storage.uploadIsolationPhoto({
+          lototoCode: eq.lototo_code,
+          fileName: body.photo_name || 'isolation_point.jpg',
+          mimeType: body.photo_mime_type || 'image/jpeg',
+          fileContent: body.photo_base64
+        });
+        isolationPhotoUrl = uploadRes.blobUrl;
+        azureContainer = uploadRes.container;
+        azureBlobName = uploadRes.blobName;
+      }
+
+      // Calculation in English Engine
+      const durationResult = LototoCalculationEngine.calculateIsolationDuration(startTime, expectedEndTime);
+      const riskResult = LototoCalculationEngine.evaluateSafetyRiskScore(
+        energyTypes,
+        durationResult.calculation.totalDurationHours
+      );
+
+      const nowIso = new Date().toISOString();
+      const requestId = `REQ-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+      const reqNumber = `REQ-${nowIso.slice(0, 7).replace('-', '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+      const requesterName = sanitizeText(body.name, 100) || req.user.name;
+      const requesterPosition = sanitizeText(body.position, 100) || req.user.position;
+      const requesterArea = sanitizeText(body.responsible_area, 100) || req.user.responsible_area;
+
+      const historyEntries = [
+        {
+          id: `HIST-${Date.now()}-1`,
+          actor_id: req.user.id,
+          actor_name: requesterName,
+          action: 'SUBMITTED',
+          comment: workDescription,
+          timestamp: nowIso
+        }
+      ];
+
+      if (isPreApproved) {
+        historyEntries.push({
+          id: `HIST-${Date.now()}-2`,
+          actor_id: validAuthorizer.id,
+          actor_name: validAuthorizer.name,
+          action: 'APPROVED',
+          comment: sanitizeText(body.approver_comment, 500) || 'ลงนามอนุญาตหน้างานพร้อมผู้ขอยืม',
+          timestamp: nowIso
+        });
+      }
+
+      const createdReq = await db.createRequestWithTransaction(
+        {
+          id: requestId,
+          request_number: reqNumber,
+          requester_id: req.user.id,
+          name: requesterName,
+          position: requesterPosition,
+          responsible_area: requesterArea,
+          lototo_code: eq.lototo_code,
+          equipment_name: eq.name,
+          target_machine_tag: targetMachineTag,
+          work_description: workDescription,
+          energy_types: energyTypes,
+          start_time: new Date(startTime).toISOString(),
+          expected_end_time: new Date(expectedEndTime).toISOString(),
+          estimated_duration_hours: durationResult.calculation.totalDurationHours,
+          risk_score: riskResult.calculation.score,
+          risk_level: riskResult.calculation.riskLevel,
+          isolation_photo_url: isolationPhotoUrl,
+          azure_blob_container: azureContainer,
+          azure_blob_blobname: azureBlobName,
+          borrower_signature: borrowerSignature,
+          borrower_signed_at: body.borrower_signed_at || nowIso,
+          approval_status: isPreApproved ? 'APPROVED' : 'PENDING',
+          approver_id: isPreApproved ? validAuthorizer.id : null,
+          approver_name: isPreApproved ? validAuthorizer.name : null,
+          approver_comment: isPreApproved
+            ? sanitizeText(body.approver_comment, 500) || 'ลงนามอนุญาตพร้อมผู้ขอยืม'
+            : null,
+          lender_signature: isPreApproved ? body.lender_signature : null,
+          lender_signed_at: isPreApproved ? nowIso : null,
+          approved_at: isPreApproved ? nowIso : null
+        },
+        historyEntries
+      );
+
+      res.status(201).json({
+        success: true,
+        request: enrichRequestPhoto(createdReq),
+        calculation: { duration: durationResult, risk: riskResult },
+        message: isPreApproved
+          ? 'บันทึกคำขอและลายมือชื่อทั้ง 2 ฝ่าย (อนุมัติใช้งานทันที) เรียบร้อยแล้ว'
+          : 'ยื่นคำขออนุมัติเรียบร้อยแล้ว'
+      });
+    })
+  );
+
+  // 11. Request Approval Action (Admin Only)
+  app.post(
+    '/api/requests/action',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const requestId = sanitizeText(req.body.request_id, 50);
+      const action = sanitizeText(req.body.action, 20).toUpperCase();
+      const comment = sanitizeText(req.body.approver_comment, 500);
+      const lenderSignature = req.body.lender_signature || null;
+      const returnSignature = req.body.return_signature || null;
+
+      if (!requestId || !ALLOWED_ACTIONS.has(action)) {
+        return res.status(400).json({
+          success: false,
+          message: 'ข้อมูลคำขอหรือคำสั่งดำเนินการไม่ถูกต้อง'
+        });
+      }
+
+      if (action === 'APPROVE' && (!lenderSignature || !String(lenderSignature).startsWith('data:image/'))) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณาลงลายมือชื่อผู้อนุมัติก่อนยืนยัน'
+        });
+      }
+      if (action === 'RETURN' && (!returnSignature || !String(returnSignature).startsWith('data:image/'))) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณาลงลายมือชื่อผู้ตรวจรับคืนก่อนยืนยัน'
+        });
+      }
+      if (action === 'REJECT' && !comment) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณาระบุเหตุผลในการปฏิเสธคำขอ'
+        });
+      }
+
+      const updated = await db.executeRequestActionWithTransaction({
+        requestId,
+        action,
+        actorId: req.user.id,
+        actorName: req.user.name,
+        comment,
+        lenderSignature,
+        returnSignature
+      });
+
+      const msgMap = {
+        APPROVE: 'อนุมัติคำขอสำเร็จ อุปกรณ์เปลี่ยนสถานะเป็นกำลังล็อกใช้งาน (LOCKED)',
+        REJECT: 'ปฏิเสธคำขอ อุปกรณ์คืนสู่สถานะพร้อมใช้งาน',
+        RETURN: 'ปลดล็อกและส่งคืนอุปกรณ์เรียบร้อยแล้ว'
+      };
+
+      res.json({
+        success: true,
+        request: enrichRequestPhoto(updated),
+        message: msgMap[action]
+      });
+    })
+  );
+
+  // 12. Safety Calculation Endpoint
+  app.post(
+    '/api/calculate',
+    ensureAuthAndDbReady,
+    requireAuth,
+    (req, res) => {
+      const { start_time, expected_end_time, energy_types, is_high_voltage, is_confined_space } = req.body || {};
+      if (!isValidIsoDate(start_time) || !isValidIsoDate(expected_end_time)) {
+        return res.status(400).json({ success: false, message: 'วันเวลาไม่ถูกต้อง' });
+      }
+      const dur = LototoCalculationEngine.calculateIsolationDuration(start_time, expected_end_time);
+      const risk = LototoCalculationEngine.evaluateSafetyRiskScore(
+        energy_types,
+        dur.calculation.totalDurationHours,
+        Boolean(is_confined_space),
+        Boolean(is_high_voltage)
+      );
+      res.json({ success: true, duration: dur, risk });
+    }
+  );
+
+  // Explicit JSON 404 for unknown API paths
+  app.use('/api', (req, res) => {
+    res.status(404).json({
+      success: false,
+      message: `API endpoint not found: ${req.originalUrl}`
+    });
+  });
+
+  // Global error handler
+  app.use((err, req, res, next) => {
+    if (err && err.type === 'entity.too.large') {
+      return res.status(413).json({
+        success: false,
+        message: 'ขนาดข้อมูลหรือรูปภาพใหญ่เกินขีดจำกัด (สูงสุด 15MB)'
+      });
+    }
+    const status = err.statusCode || 500;
+    if (status >= 500) {
+      console.error('[LOTOTO API Error]', err);
+    }
+    res.status(status).json({
+      success: false,
+      message: status >= 500 && config.nodeEnv === 'production'
+        ? 'เกิดข้อผิดพลาดภายในระบบ กรุณาตรวจสอบการเชื่อมต่อฐานข้อมูลและลองใหม่อีกครั้ง'
+        : err.message || 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ'
+    });
+  });
+
+  // Fallback to SPA index.html for non-API routes
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'frontend', 'index.html'));
+  });
+
+  return app;
+}
+
+module.exports = { createApp };

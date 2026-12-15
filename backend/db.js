@@ -1,0 +1,690 @@
+/**
+ * Microsoft Azure SQL Database Repository Layer (mssql / tedious)
+ */
+
+const fs = require('fs');
+const path = require('path');
+const sql = require('mssql');
+const bcrypt = require('bcryptjs');
+
+function parseEnergyTypes(rawValue) {
+  if (Array.isArray(rawValue)) return rawValue;
+  if (!rawValue) return [];
+  const trimmed = String(rawValue).trim();
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) return parsed;
+    } catch (_) {
+      // Fallback to comma-separated parsing
+    }
+  }
+  return trimmed
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+}
+
+function mapUserRow(row, includePasswordHash = false) {
+  if (!row) return null;
+  const user = {
+    id: row.id,
+    username: row.username,
+    name: row.name,
+    position: row.position,
+    responsible_area: row.responsible_area,
+    role: row.role,
+    phone: row.phone || null,
+    email: row.email || null,
+    status: row.status,
+    created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
+    updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null
+  };
+  if (includePasswordHash) {
+    user.password_hash = row.password_hash;
+  }
+  return user;
+}
+
+function mapEquipmentRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    lototo_code: row.lototo_code,
+    name: row.name,
+    category: row.category,
+    color: row.color || null,
+    storage_location: row.storage_location,
+    equipment_status: row.equipment_status,
+    current_borrower_id: row.current_borrower_id || null,
+    current_borrower_name: row.current_borrower_name || null,
+    current_request_id: row.current_request_id || null,
+    image_azure_url: row.image_azure_url || null,
+    notes: row.notes || null,
+    updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null
+  };
+}
+
+function mapRequestRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    request_number: row.request_number,
+    requester_id: row.requester_id,
+    name: row.name,
+    position: row.position,
+    responsible_area: row.responsible_area,
+    lototo_code: row.lototo_code,
+    equipment_name: row.equipment_name,
+    target_machine_tag: row.target_machine_tag,
+    work_description: row.work_description,
+    energy_types: parseEnergyTypes(row.energy_types),
+    start_time: row.start_time ? new Date(row.start_time).toISOString() : null,
+    expected_end_time: row.expected_end_time ? new Date(row.expected_end_time).toISOString() : null,
+    estimated_duration_hours: Number(row.estimated_duration_hours || 0),
+    risk_score: Number(row.risk_score || 0),
+    risk_level: row.risk_level || 'LOW',
+    isolation_photo_url: row.isolation_photo_url || null,
+    azure_blob_container: row.azure_blob_container || null,
+    azure_blob_blobname: row.azure_blob_blobname || null,
+    borrower_signature: row.borrower_signature_url || null,
+    borrower_signed_at: row.borrower_signed_at ? new Date(row.borrower_signed_at).toISOString() : null,
+    approval_status: row.approval_status,
+    approver_id: row.approver_id || null,
+    approver_name: row.approver_name || null,
+    approver_comment: row.approver_comment || null,
+    lender_signature: row.approval_signature_url || null,
+    lender_signed_at: row.lender_signed_at ? new Date(row.lender_signed_at).toISOString() : null,
+    approved_at: row.approved_at ? new Date(row.approved_at).toISOString() : null,
+    return_signature: row.return_signature_url || null,
+    return_receiver_id: row.return_receiver_id || null,
+    return_receiver_name: row.return_receiver_name || null,
+    actual_return_time: row.actual_return_time ? new Date(row.actual_return_time).toISOString() : null,
+    created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
+    updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null
+  };
+}
+
+class DatabaseService {
+  constructor(sqlConfig) {
+    this.sqlConfig = sqlConfig;
+    this.pool = null;
+    this.connectingPromise = null;
+  }
+
+  get isConfigured() {
+    return Boolean(this.sqlConfig && this.sqlConfig.server && this.sqlConfig.database && this.sqlConfig.user && this.sqlConfig.password);
+  }
+
+  async getPool() {
+    if (!this.isConfigured) {
+      throw new Error('Azure SQL Database is not configured.');
+    }
+    if (this.pool && this.pool.connected) {
+      return this.pool;
+    }
+    if (this.connectingPromise) {
+      return this.connectingPromise;
+    }
+
+    const poolConfig = {
+      server: this.sqlConfig.server,
+      database: this.sqlConfig.database,
+      user: this.sqlConfig.user,
+      password: this.sqlConfig.password,
+      port: this.sqlConfig.port || 1433,
+      options: {
+        encrypt: this.sqlConfig.encrypt !== false,
+        trustServerCertificate: Boolean(this.sqlConfig.trustServerCertificate),
+        enableArithAbort: true
+      },
+      pool: {
+        max: 10,
+        min: 0,
+        idleTimeoutMillis: 30000
+      },
+      connectionTimeout: 15000,
+      requestTimeout: 15000
+    };
+
+    this.connectingPromise = new sql.ConnectionPool(poolConfig)
+      .connect()
+      .then((connectedPool) => {
+        this.pool = connectedPool;
+        this.pool.on('error', (err) => {
+          console.error('[Azure SQL] Pool error:', err.message);
+          this.pool = null;
+        });
+        this.connectingPromise = null;
+        return connectedPool;
+      })
+      .catch((err) => {
+        this.pool = null;
+        this.connectingPromise = null;
+        throw err;
+      });
+
+    return this.connectingPromise;
+  }
+
+  async checkHealth() {
+    if (!this.isConfigured) return false;
+    try {
+      const pool = await this.getPool();
+      await pool.request().query('SELECT 1 AS ok');
+      return true;
+    } catch (err) {
+      console.error('[Azure SQL] Health check failed:', err.message);
+      return false;
+    }
+  }
+
+  async ensureSchema() {
+    const pool = await this.getPool();
+    const schemaPath = path.join(__dirname, 'database', 'schema.sql');
+    const ddl = fs.readFileSync(schemaPath, 'utf8');
+    await pool.request().batch(ddl);
+  }
+
+  async bootstrapAdminIfEmpty(bootstrapConfig) {
+    if (!bootstrapConfig || !bootstrapConfig.username || !bootstrapConfig.password) {
+      return false;
+    }
+    const count = await this.getUserCount();
+    if (count > 0) return false;
+
+    const passwordHash = await bcrypt.hash(bootstrapConfig.password, 12);
+    await this.createUser({
+      id: `USR-${Date.now()}`,
+      username: bootstrapConfig.username,
+      password_hash: passwordHash,
+      name: bootstrapConfig.name || 'System Administrator',
+      position: bootstrapConfig.position || 'System Administrator',
+      responsible_area: bootstrapConfig.responsibleArea || 'Plant Operations',
+      role: 'ADMIN',
+      phone: null,
+      email: null,
+      status: 'ACTIVE'
+    });
+    console.log(`[LOTOTO Bootstrap] Created initial admin account "${bootstrapConfig.username}"`);
+    return true;
+  }
+
+  async getUserCount() {
+    const pool = await this.getPool();
+    const res = await pool.request().query('SELECT COUNT(*) AS total FROM dbo.Users');
+    return Number(res.recordset[0]?.total || 0);
+  }
+
+  async findUserByUsername(username) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('username', sql.NVarChar(50), username)
+      .query('SELECT * FROM dbo.Users WHERE LOWER(username) = LOWER(@username)');
+    return mapUserRow(res.recordset[0], true);
+  }
+
+  async findUserById(id, includePasswordHash = false) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .query('SELECT * FROM dbo.Users WHERE id = @id');
+    return mapUserRow(res.recordset[0], includePasswordHash);
+  }
+
+  async listUsers() {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .query(`
+        SELECT id, username, name, position, responsible_area, role, phone, email, status, created_at, updated_at
+        FROM dbo.Users
+        ORDER BY created_at DESC
+      `);
+    return res.recordset.map(r => mapUserRow(r, false));
+  }
+
+  async listApprovers() {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .query(`
+        SELECT id, name, position, responsible_area
+        FROM dbo.Users
+        WHERE role = 'ADMIN' AND status = 'ACTIVE'
+        ORDER BY name ASC
+      `);
+    return res.recordset;
+  }
+
+  async createUser(userObj) {
+    const pool = await this.getPool();
+    const now = new Date();
+    await pool
+      .request()
+      .input('id', sql.NVarChar(50), userObj.id)
+      .input('username', sql.NVarChar(50), userObj.username)
+      .input('password_hash', sql.NVarChar(255), userObj.password_hash)
+      .input('name', sql.NVarChar(100), userObj.name)
+      .input('position', sql.NVarChar(100), userObj.position)
+      .input('responsible_area', sql.NVarChar(100), userObj.responsible_area)
+      .input('role', sql.NVarChar(20), userObj.role || 'OPERATOR')
+      .input('phone', sql.NVarChar(20), userObj.phone || null)
+      .input('email', sql.NVarChar(100), userObj.email || null)
+      .input('status', sql.NVarChar(20), userObj.status || 'ACTIVE')
+      .input('now', sql.DateTime2, now)
+      .query(`
+        INSERT INTO dbo.Users (
+          id, username, password_hash, name, position, responsible_area, role, phone, email, status, created_at, updated_at
+        ) VALUES (
+          @id, @username, @password_hash, @name, @position, @responsible_area, @role, @phone, @email, @status, @now, @now
+        )
+      `);
+    return this.findUserById(userObj.id, false);
+  }
+
+  async updateUser(id, fields) {
+    const pool = await this.getPool();
+    const now = new Date();
+    const req = pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .input('name', sql.NVarChar(100), fields.name)
+      .input('position', sql.NVarChar(100), fields.position)
+      .input('responsible_area', sql.NVarChar(100), fields.responsible_area)
+      .input('role', sql.NVarChar(20), fields.role)
+      .input('phone', sql.NVarChar(20), fields.phone || null)
+      .input('email', sql.NVarChar(100), fields.email || null)
+      .input('status', sql.NVarChar(20), fields.status)
+      .input('now', sql.DateTime2, now);
+
+    let setPasswordSql = '';
+    if (fields.password_hash) {
+      req.input('password_hash', sql.NVarChar(255), fields.password_hash);
+      setPasswordSql = ', password_hash = @password_hash';
+    }
+
+    const res = await req.query(`
+      UPDATE dbo.Users
+      SET name = @name,
+          position = @position,
+          responsible_area = @responsible_area,
+          role = @role,
+          phone = @phone,
+          email = @email,
+          status = @status,
+          updated_at = @now
+          ${setPasswordSql}
+      WHERE id = @id
+    `);
+
+    if (!res.rowsAffected[0]) return null;
+    return this.findUserById(id, false);
+  }
+
+  async listEquipment() {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .query(`
+        SELECT e.*, u.name AS current_borrower_name
+        FROM dbo.LototoEquipment e
+        LEFT JOIN dbo.Users u ON e.current_borrower_id = u.id
+        ORDER BY e.lototo_code ASC
+      `);
+    return res.recordset.map(mapEquipmentRow);
+  }
+
+  async findEquipmentByCode(lototoCode) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('lototo_code', sql.NVarChar(50), lototoCode)
+      .query(`
+        SELECT e.*, u.name AS current_borrower_name
+        FROM dbo.LototoEquipment e
+        LEFT JOIN dbo.Users u ON e.current_borrower_id = u.id
+        WHERE e.lototo_code = @lototo_code
+      `);
+    return mapEquipmentRow(res.recordset[0]);
+  }
+
+  async createEquipment(eqObj) {
+    const pool = await this.getPool();
+    const now = new Date();
+    await pool
+      .request()
+      .input('id', sql.NVarChar(50), eqObj.id)
+      .input('lototo_code', sql.NVarChar(50), eqObj.lototo_code)
+      .input('name', sql.NVarChar(120), eqObj.name)
+      .input('category', sql.NVarChar(50), eqObj.category)
+      .input('color', sql.NVarChar(30), eqObj.color || null)
+      .input('storage_location', sql.NVarChar(100), eqObj.storage_location)
+      .input('equipment_status', sql.NVarChar(30), eqObj.equipment_status || 'AVAILABLE')
+      .input('image_azure_url', sql.NVarChar(1000), eqObj.image_azure_url || null)
+      .input('notes', sql.NVarChar(255), eqObj.notes || null)
+      .input('now', sql.DateTime2, now)
+      .query(`
+        INSERT INTO dbo.LototoEquipment (
+          id, lototo_code, name, category, color, storage_location, equipment_status,
+          current_borrower_id, current_request_id, image_azure_url, notes, updated_at
+        ) VALUES (
+          @id, @lototo_code, @name, @category, @color, @storage_location, @equipment_status,
+          NULL, NULL, @image_azure_url, @notes, @now
+        )
+      `);
+    return this.findEquipmentByCode(eqObj.lototo_code);
+  }
+
+  async listRequests() {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .query(`
+        SELECT *
+        FROM dbo.ApprovalRequests
+        ORDER BY created_at DESC
+      `);
+    return res.recordset.map(mapRequestRow);
+  }
+
+  async findRequestById(id) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .query('SELECT * FROM dbo.ApprovalRequests WHERE id = @id');
+    return mapRequestRow(res.recordset[0]);
+  }
+
+  async getRequestHistory(requestId) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('request_id', sql.NVarChar(50), requestId)
+      .query(`
+        SELECT id, request_id, actor_id, actor_name, action, comment, timestamp
+        FROM dbo.ApprovalHistory
+        WHERE request_id = @request_id
+        ORDER BY timestamp ASC
+      `);
+    return res.recordset.map(r => ({
+      id: r.id,
+      request_id: r.request_id,
+      actor_id: r.actor_id,
+      actor_name: r.actor_name,
+      action: r.action,
+      comment: r.comment || null,
+      timestamp: r.timestamp ? new Date(r.timestamp).toISOString() : null
+    }));
+  }
+
+  async createRequestWithTransaction(reqObj, historyEntries) {
+    const pool = await this.getPool();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+
+    try {
+      const now = new Date();
+      const targetEqStatus = reqObj.approval_status === 'APPROVED' ? 'LOCKED' : 'BORROWED';
+
+      const eqUpdateRes = await new sql.Request(transaction)
+        .input('lototo_code', sql.NVarChar(50), reqObj.lototo_code)
+        .input('equipment_status', sql.NVarChar(30), targetEqStatus)
+        .input('current_borrower_id', sql.NVarChar(50), reqObj.requester_id)
+        .input('current_request_id', sql.NVarChar(50), reqObj.id)
+        .input('now', sql.DateTime2, now)
+        .query(`
+          UPDATE dbo.LototoEquipment
+          SET equipment_status = @equipment_status,
+              current_borrower_id = @current_borrower_id,
+              current_request_id = @current_request_id,
+              updated_at = @now
+          WHERE lototo_code = @lototo_code AND equipment_status = 'AVAILABLE'
+        `);
+
+      if (!eqUpdateRes.rowsAffected[0]) {
+        const err = new Error('อุปกรณ์ LOTOTO ที่เลือกไม่พร้อมใช้งานหรือไม่พบในคลัง');
+        err.statusCode = 409;
+        throw err;
+      }
+
+      const energyString = Array.isArray(reqObj.energy_types)
+        ? reqObj.energy_types.join(', ')
+        : String(reqObj.energy_types || '');
+
+      await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), reqObj.id)
+        .input('request_number', sql.NVarChar(50), reqObj.request_number)
+        .input('requester_id', sql.NVarChar(50), reqObj.requester_id)
+        .input('name', sql.NVarChar(100), reqObj.name)
+        .input('position', sql.NVarChar(100), reqObj.position)
+        .input('responsible_area', sql.NVarChar(100), reqObj.responsible_area)
+        .input('lototo_code', sql.NVarChar(50), reqObj.lototo_code)
+        .input('equipment_name', sql.NVarChar(120), reqObj.equipment_name)
+        .input('target_machine_tag', sql.NVarChar(100), reqObj.target_machine_tag)
+        .input('work_description', sql.NVarChar(1000), reqObj.work_description)
+        .input('energy_types', sql.NVarChar(255), energyString)
+        .input('start_time', sql.DateTime2, new Date(reqObj.start_time))
+        .input('expected_end_time', sql.DateTime2, new Date(reqObj.expected_end_time))
+        .input('estimated_duration_hours', sql.Decimal(8, 2), reqObj.estimated_duration_hours)
+        .input('risk_score', sql.Int, reqObj.risk_score)
+        .input('risk_level', sql.NVarChar(20), reqObj.risk_level)
+        .input('isolation_photo_url', sql.NVarChar(1000), reqObj.isolation_photo_url || null)
+        .input('azure_blob_container', sql.NVarChar(100), reqObj.azure_blob_container || null)
+        .input('azure_blob_blobname', sql.NVarChar(255), reqObj.azure_blob_blobname || null)
+        .input('borrower_signature_url', sql.NVarChar(sql.MAX), reqObj.borrower_signature || null)
+        .input('borrower_signed_at', sql.DateTime2, reqObj.borrower_signed_at ? new Date(reqObj.borrower_signed_at) : null)
+        .input('approval_status', sql.NVarChar(30), reqObj.approval_status)
+        .input('approver_id', sql.NVarChar(50), reqObj.approver_id || null)
+        .input('approver_name', sql.NVarChar(100), reqObj.approver_name || null)
+        .input('approver_comment', sql.NVarChar(500), reqObj.approver_comment || null)
+        .input('approval_signature_url', sql.NVarChar(sql.MAX), reqObj.lender_signature || null)
+        .input('lender_signed_at', sql.DateTime2, reqObj.lender_signed_at ? new Date(reqObj.lender_signed_at) : null)
+        .input('approved_at', sql.DateTime2, reqObj.approved_at ? new Date(reqObj.approved_at) : null)
+        .input('now', sql.DateTime2, now)
+        .query(`
+          INSERT INTO dbo.ApprovalRequests (
+            id, request_number, requester_id, name, position, responsible_area,
+            lototo_code, equipment_name, target_machine_tag, work_description, energy_types,
+            start_time, expected_end_time, estimated_duration_hours, risk_score, risk_level,
+            isolation_photo_url, azure_blob_container, azure_blob_blobname,
+            borrower_signature_url, borrower_signed_at, approval_status,
+            approver_id, approver_name, approver_comment, approval_signature_url,
+            lender_signed_at, approved_at, created_at, updated_at
+          ) VALUES (
+            @id, @request_number, @requester_id, @name, @position, @responsible_area,
+            @lototo_code, @equipment_name, @target_machine_tag, @work_description, @energy_types,
+            @start_time, @expected_end_time, @estimated_duration_hours, @risk_score, @risk_level,
+            @isolation_photo_url, @azure_blob_container, @azure_blob_blobname,
+            @borrower_signature_url, @borrower_signed_at, @approval_status,
+            @approver_id, @approver_name, @approver_comment, @approval_signature_url,
+            @lender_signed_at, @approved_at, @now, @now
+          )
+        `);
+
+      for (const entry of historyEntries) {
+        await new sql.Request(transaction)
+          .input('id', sql.NVarChar(50), entry.id)
+          .input('request_id', sql.NVarChar(50), reqObj.id)
+          .input('actor_id', sql.NVarChar(50), entry.actor_id)
+          .input('actor_name', sql.NVarChar(100), entry.actor_name)
+          .input('action', sql.NVarChar(50), entry.action)
+          .input('comment', sql.NVarChar(500), entry.comment || null)
+          .input('timestamp', sql.DateTime2, new Date(entry.timestamp || now))
+          .query(`
+            INSERT INTO dbo.ApprovalHistory (id, request_id, actor_id, actor_name, action, comment, timestamp)
+            VALUES (@id, @request_id, @actor_id, @actor_name, @action, @comment, @timestamp)
+          `);
+      }
+
+      await transaction.commit();
+      return this.findRequestById(reqObj.id);
+    } catch (err) {
+      try { await transaction.rollback(); } catch (_) {}
+      throw err;
+    }
+  }
+
+  async executeRequestActionWithTransaction({
+    requestId,
+    action,
+    actorId,
+    actorName,
+    comment,
+    lenderSignature,
+    returnSignature
+  }) {
+    const pool = await this.getPool();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+
+    try {
+      const existingRes = await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), requestId)
+        .query('SELECT * FROM dbo.ApprovalRequests WITH (UPDLOCK) WHERE id = @id');
+
+      const existing = existingRes.recordset[0];
+      if (!existing) {
+        const err = new Error('ไม่พบคำขอที่ระบุ');
+        err.statusCode = 404;
+        throw err;
+      }
+
+      const act = action.toUpperCase();
+      const now = new Date();
+
+      if ((act === 'APPROVE' || act === 'REJECT') && existing.approval_status !== 'PENDING') {
+        const err = new Error('สามารถอนุมัติหรือปฏิเสธได้เฉพาะคำขอที่อยู่ในสถานะรออนุมัติ (PENDING) เท่านั้น');
+        err.statusCode = 409;
+        throw err;
+      }
+      if (act === 'RETURN' && existing.approval_status !== 'APPROVED') {
+        const err = new Error('สามารถตรวจรับคืนได้เฉพาะคำขอที่ได้รับอนุมัติแล้ว (APPROVED) เท่านั้น');
+        err.statusCode = 409;
+        throw err;
+      }
+
+      if (act === 'APPROVE') {
+        await new sql.Request(transaction)
+          .input('id', sql.NVarChar(50), requestId)
+          .input('approver_id', sql.NVarChar(50), actorId)
+          .input('approver_name', sql.NVarChar(100), actorName)
+          .input('approver_comment', sql.NVarChar(500), comment || null)
+          .input('approval_signature_url', sql.NVarChar(sql.MAX), lenderSignature || null)
+          .input('now', sql.DateTime2, now)
+          .query(`
+            UPDATE dbo.ApprovalRequests
+            SET approval_status = 'APPROVED',
+                approver_id = @approver_id,
+                approver_name = @approver_name,
+                approver_comment = @approver_comment,
+                approval_signature_url = @approval_signature_url,
+                lender_signed_at = CASE WHEN @approval_signature_url IS NOT NULL THEN @now ELSE lender_signed_at END,
+                approved_at = @now,
+                updated_at = @now
+            WHERE id = @id
+          `);
+
+        await new sql.Request(transaction)
+          .input('lototo_code', sql.NVarChar(50), existing.lototo_code)
+          .input('now', sql.DateTime2, now)
+          .query(`
+            UPDATE dbo.LototoEquipment
+            SET equipment_status = 'LOCKED',
+                updated_at = @now
+            WHERE lototo_code = @lototo_code
+          `);
+      } else if (act === 'REJECT') {
+        await new sql.Request(transaction)
+          .input('id', sql.NVarChar(50), requestId)
+          .input('approver_id', sql.NVarChar(50), actorId)
+          .input('approver_name', sql.NVarChar(100), actorName)
+          .input('approver_comment', sql.NVarChar(500), comment || null)
+          .input('approval_signature_url', sql.NVarChar(sql.MAX), lenderSignature || null)
+          .input('now', sql.DateTime2, now)
+          .query(`
+            UPDATE dbo.ApprovalRequests
+            SET approval_status = 'REJECTED',
+                approver_id = @approver_id,
+                approver_name = @approver_name,
+                approver_comment = @approver_comment,
+                approval_signature_url = COALESCE(@approval_signature_url, approval_signature_url),
+                lender_signed_at = CASE WHEN @approval_signature_url IS NOT NULL THEN @now ELSE lender_signed_at END,
+                updated_at = @now
+            WHERE id = @id
+          `);
+
+        await new sql.Request(transaction)
+          .input('lototo_code', sql.NVarChar(50), existing.lototo_code)
+          .input('now', sql.DateTime2, now)
+          .query(`
+            UPDATE dbo.LototoEquipment
+            SET equipment_status = 'AVAILABLE',
+                current_borrower_id = NULL,
+                current_request_id = NULL,
+                updated_at = @now
+            WHERE lototo_code = @lototo_code
+          `);
+      } else if (act === 'RETURN') {
+        await new sql.Request(transaction)
+          .input('id', sql.NVarChar(50), requestId)
+          .input('return_signature_url', sql.NVarChar(sql.MAX), returnSignature || null)
+          .input('return_receiver_id', sql.NVarChar(50), actorId)
+          .input('return_receiver_name', sql.NVarChar(100), actorName)
+          .input('now', sql.DateTime2, now)
+          .query(`
+            UPDATE dbo.ApprovalRequests
+            SET approval_status = 'RETURNED',
+                return_signature_url = @return_signature_url,
+                return_receiver_id = @return_receiver_id,
+                return_receiver_name = @return_receiver_name,
+                actual_return_time = @now,
+                updated_at = @now
+            WHERE id = @id
+          `);
+
+        await new sql.Request(transaction)
+          .input('lototo_code', sql.NVarChar(50), existing.lototo_code)
+          .input('now', sql.DateTime2, now)
+          .query(`
+            UPDATE dbo.LototoEquipment
+            SET equipment_status = 'AVAILABLE',
+                current_borrower_id = NULL,
+                current_request_id = NULL,
+                updated_at = @now
+            WHERE lototo_code = @lototo_code
+          `);
+      }
+
+      const historyActionMap = {
+        APPROVE: 'APPROVED',
+        REJECT: 'REJECTED',
+        RETURN: 'RETURNED'
+      };
+
+      await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), `HIST-${Date.now()}-${Math.floor(Math.random() * 1000)}`)
+        .input('request_id', sql.NVarChar(50), requestId)
+        .input('actor_id', sql.NVarChar(50), actorId)
+        .input('actor_name', sql.NVarChar(100), actorName)
+        .input('action', sql.NVarChar(50), historyActionMap[act])
+        .input('comment', sql.NVarChar(500), comment || null)
+        .input('timestamp', sql.DateTime2, now)
+        .query(`
+          INSERT INTO dbo.ApprovalHistory (id, request_id, actor_id, actor_name, action, comment, timestamp)
+          VALUES (@id, @request_id, @actor_id, @actor_name, @action, @comment, @timestamp)
+        `);
+
+      await transaction.commit();
+      return this.findRequestById(requestId);
+    } catch (err) {
+      try { await transaction.rollback(); } catch (_) {}
+      throw err;
+    }
+  }
+}
+
+module.exports = { DatabaseService, parseEnergyTypes };

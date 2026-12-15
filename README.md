@@ -1,101 +1,58 @@
 # LOTOTO Safety Management Web Application
 ## ระบบบริหารจัดการความปลอดภัยการตัดแยกพลังงาน (Lockout / Tagout / Tryout)
 
-Web Application สำหรับควบคุมและบริหารจัดการการตัดแยกพลังงานอันตรายตามมาตรฐานความปลอดภัยอุตสาหกรรม (OSHA LOTOTO) รองรับการใช้งานทั้งบนคอมพิวเตอร์และ **หน้าจอมือถือ (Mobile Responsive)** มีระบบสถาปัตยกรรมแยกส่วน **Front-End / Back-End** โดยส่วนการคำนวณประมวลผลเป็นภาษาอังกฤษ (English Engine) และแสดงผลลัพธ์บนหน้าจอทั้งหมดเป็นภาษาไทย
+Web Application สำหรับควบคุมและบริหารจัดการการตัดแยกพลังงานอันตรายตามมาตรฐานความปลอดภัยอุตสาหกรรม (OSHA LOTOTO) รองรับการใช้งานทั้งบนคอมพิวเตอร์และ **หน้าจอมือถือ (Mobile Responsive)** พัฒนาด้วยสถาปัตยกรรม Full-Stack (Node.js / Express + Microsoft Azure SQL Database + Microsoft Azure Blob Storage)
 
 ---
 
-### 🌟 คุณสมบัติและหน้าที่รองรับตามข้อกำหนด (Core Features)
+### 🌟 คุณสมบัติหลักของระบบ (Production Features)
 
-1. **หน้าเข้าสู่ระบบและลงทะเบียน (Login / Register)**:
-   - ระบบยืนยันตัวตนสำหรับผู้ปฏิบัติงานและผู้อนุมัติ
-   - ฟังก์ชันลงทะเบียนผู้ใช้ใหม่ พร้อมระบุ ชื่อ, ตำแหน่ง, พื้นที่รับผิดชอบ, และสิทธิ์การใช้งาน
-   - ปุ่ม Quick Demo สำหรับสลับบัญชีทดสอบได้ทันที: ช่างซ่อมบำรุง (สมชาย), หัวหน้างาน (วิชัย), จป.วิชาชีพ (ณรงค์), ผู้ดูแลระบบ (กิตติศักดิ์)
+1. **ระบบยืนยันตัวตนและสิทธิ์ความปลอดภัย (JWT Authentication & RBAC)**:
+   - รหัสผ่านเข้ารหัสด้วย `bcryptjs` และยืนยันตัวตนด้วย JWT Token (`jsonwebtoken`)
+   - รองรับ **Initial Admin Setup** เมื่อฐานข้อมูลยังไม่มีผู้ใช้ และปิดล็อกทันทีเมื่อสร้าง Admin คนแรกแล้ว
+   - แบ่งสิทธิ์ชัดเจนระหว่าง `OPERATOR` (ผู้ปฏิบัติงาน/ผู้ขอยืม) และ `ADMIN` (หัวหน้างาน, เจ้าของพื้นที่, จป.วิชาชีพ SHE)
 
 2. **หน้าภาพรวมระบบ (Dashboard)**:
-   - การ์ดสถิติความปลอดภัย KPI (อุปกรณ์ทั้งหมด, กำลังล็อกตัดแยก, คำขอรออนุมัติ, อัตราความปลอดภัย Zero Accident)
-   - แผงแสดงสถานะของอุปกรณ์ LOTOTO ในคลังสถานีแบบเรียลไทม์
-   - ตารางติดตามงานตัดแยกพลังงานล่าสุด พร้อมแถบแสดงผลการคำนวณเวลาและความเสี่ยง
+   - การ์ดสถิติความปลอดภัยแบบเรียลไทม์จาก Azure SQL Database (อุปกรณ์ทั้งหมด, กำลังล็อกตัดแยก, คำขอรออนุมัติ, งานที่ได้รับอนุมัติ)
+   - แผงแสดงสถานะอุปกรณ์ LOTOTO ในคลังสถานี และตารางติดตามงานตัดแยกพลังงานล่าสุด
 
 3. **หน้าการขออนุมัติยืมและตัดแยกพลังงาน (Request Approval)**:
-   - ดึงข้อมูลผู้ขอใช้งานอัตโนมัติ (ชื่อ, ตำแหน่ง, พื้นที่รับผิดชอบ)
-   - เลือกรหัส LOTOTO ที่ต้องการยืม (เช่น LOTO-PAD-01, LOTO-HSP-02)
-   - ระบุหมายเลขเครื่องจักร (Machine Tag) และลักษณะงานซ่อมบำรุง
-   - เลือกชนิดพลังงานอันตราย (ไฟฟ้า, ลม, ไฮดรอลิก, สารเคมี, ความร้อน)
-   - **ระบบคำนวณแบบ Real-time (English Engine)**: คำนวณระยะเวลา (Estimated Duration) และระดับคะแนนความเสี่ยง (Safety Risk Score) แสดงผลเป็นภาษาไทย
-   - **อัปโหลดรูปถ่ายจุดตัดแยกพลังงาน**: รองรับการถ่ายภาพจากกล้องมือถือ พร้อมเชื่อมต่อ/จำลองจัดเก็บบน **Microsoft Azure Blob Storage**
+   - เลือกรหัส LOTOTO ที่พร้อมใช้งาน (พร้อม Transaction ป้องกันการยืมซ้ำพร้อมกัน)
+   - เลือกชนิดพลังงานอันตรายครบทั้ง 5 ประเภท (Electrical, Pneumatic, Hydraulic, Chemical, Thermal)
+   - **ระบบคำนวณแบบ Real-time (English Engine)**: คำนวณระยะเวลา (Estimated Duration) และคะแนนความเสี่ยง (Safety Risk Score) แสดงผลเป็นภาษาไทย
+   - **อัปโหลดรูปถ่ายจุดตัดแยกพลังงานขึ้น Microsoft Azure Blob Storage จริง** พร้อมสร้าง Read SAS URL แบบจำกัดเวลา
+   - **ลายมือชื่อดิจิทัล (Digital Signature Pad)**: รองรับการลงนามผู้ขอยืม และลงนามอนุมัติหน้างานร่วมกับผู้อนุญาต (ตรวจสอบรหัสผ่านผู้อนุญาตอย่างปลอดภัย)
 
-4. **หน้าการพิจารณาและอนุมัติ (Approval Page)**:
-   - ตัวกรองสถานะ: รออนุมัติ (Pending), อนุมัติแล้ว (Approved), คืนแล้ว (Returned), ไม่อนุมัติ (Rejected)
-   - แสดงรายละเอียดความเสี่ยง รายการพลังงานอันตราย และปุ่มเปิดดูรูปถ่ายจุดตัดแยกบน Azure Blob Storage
-   - ปุ่มดำเนินการสำหรับผู้อนุมัติ:
-     - **อนุมัติ (Approve)**: บันทึกข้อคิดเห็น เปลี่ยนสถานะคำขอเป็น Approved และเปลี่ยนสถานะอุปกรณ์เป็น "LOCKED"
-     - **ไม่อนุมัติ (Reject)**: ส่งกลับแก้ไข คืนสถานะอุปกรณ์เป็น "AVAILABLE"
-     - **ตรวจรับคืน/ปลดล็อก (Return)**: สำหรับตรวจรับคืนอุปกรณ์เมื่อเสร็จสิ้นงานและ Tryout สำเร็จ
+4. **ศูนย์การพิจารณาและอนุมัติ (Approval Center - Admin Only)**:
+   - กรองสถานะคำขอ: รออนุมัติ (Pending), อนุมัติแล้ว (Approved), คืนแล้ว (Returned), ไม่อนุมัติ (Rejected)
+   - แสดงรูปถ่ายจาก Azure Blob Storage, ลายเซ็นดิจิทัล, และประวัติการดำเนินการ (**Audit Trail** จากตาราง `ApprovalHistory`)
+   - ดำเนินการ **อนุมัติ (Approve)**, **ไม่อนุมัติ (Reject)** และ **ตรวจรับคืน/ปลดล็อก (Return)**
 
-5. **หน้าจัดการบัญชีผู้ใช้งาน (Manage Account)**:
-   - ดูรายชื่อเจ้าหน้าที่ทั้งหมด พร้อมแสดง: ชื่อ, ตำแหน่ง, พื้นที่รับผิดชอบ, สิทธิ์ (Role), สถานะ (Active)
-   - ฟอร์มเพิ่มผู้ใช้งานใหม่ และฟอร์มแก้ไขข้อมูลผู้ใช้
-   - ปุ่มสลับใช้งานบัญชีนั้นๆ ได้ทันทีเพื่อความสะดวกในการทดสอบ
+5. **หน้าจัดการบัญชีผู้ใช้งาน (Manage Account - Admin Only)**:
+   - เพิ่ม แก้ไข ปิด/เปิดการใช้งาน กำหนดสิทธิ์ Role และรีเซ็ตรหัสผ่านผู้ใช้งานในองค์กร
 
 ---
 
-### 📋 ตัวแปรหลักในระบบ (Core Variables)
+### ☁️ โครงสร้างการจัดเก็บบน Microsoft Azure
 
-| ตัวแปร (Database / Code) | คำอธิบายภาษาไทย | ตัวอย่างข้อมูล |
-|--------------------------|-----------------|----------------|
-| `name` | ชื่อ - นามสกุล | สมชาย มั่นคง |
-| `position` | ตำแหน่ง | ช่างซ่อมบำรุงเครื่องกลอาวุโส |
-| `responsible_area` | พื้นที่รับผิดชอบ | แผนกซ่อมบำรุง (Maintenance Team A) |
-| `lototo_code` | รหัส LOTOTO ที่ยืม | LOTO-PAD-01, LOTO-HSP-02 |
-| `equipment_status` | สถานะของอุปกรณ์ | `AVAILABLE` (พร้อมใช้งาน), `BORROWED` (ถูกยืม), `LOCKED` (กำลังล็อกตัดแยก), `MAINTENANCE` (ส่งซ่อม) |
-| `approval_status` | สถานะการขออนุมัติ | `PENDING` (รอการอนุมัติ), `APPROVED` (อนุมัติแล้ว), `REJECTED` (ไม่อนุมัติ), `RETURNED` (คืนอุปกรณ์แล้ว) |
+- **Azure SQL Database** (`backend/db.js`, `backend/database/schema.sql`):
+  - ตาราง `Users`, `LototoEquipment`, `ApprovalRequests`, `ApprovalHistory`
+- **Azure Blob Storage** (`backend/azure_storage.js`):
+  - ใช้ `@azure/storage-blob` อัปโหลดไฟล์รูปภาพจุดตัดแยกเข้า Container และสร้าง Read SAS URL ชั่วคราว
 
 ---
 
-### ☁️ การจัดเก็บข้อมูลบน Microsoft Azure
+### 🚀 วิธีการรันระบบในเครื่อง (Local Development)
 
-1. **ฐานข้อมูล SQL (Microsoft Azure SQL Database)**:
-   - โฟลเดอร์ `backend/database/schema.sql` บรรจุ DDL Schema รองรับ Azure SQL Database / SQL Server เต็มรูปแบบ
-   - ตารางประกอบด้วย: `Users`, `LototoEquipment`, `ApprovalRequests`, `ApprovalHistory`
-   - สามารถกดปุ่ม **"💾 SQL Script"** บนหน้าเว็บเพื่อ Export คำสั่ง INSERT สำหรับนำไปรันบน Azure ได้ทันที
-2. **รูปภาพบน Microsoft Azure Blob Storage**:
-   - ระบบจัดเตรียม Container ชื่อ `lototo-isolation-photos` สำหรับจัดเก็บรูปถ่ายจุดตัดแยกพลังงาน
-   - รูปแบบ URL อัตโนมัติ: `https://<account_name>.blob.core.windows.net/lototo-isolation-photos/<lototo_code>_<timestamp>_<filename>`
-   - ฟังก์ชันเชื่อมต่อในไฟล์ `backend/azure_storage.js` และเทมเพลตคอนฟิกใน `.env.example`
+1. ติดตั้ง Dependencies:
+   ```bash
+   npm install
+   ```
+2. คัดลอก `.env.example` เป็น `.env` แล้วระบุค่า `JWT_SECRET`, `AZURE_SQL_*`, และ `AZURE_STORAGE_*`
+3. เริ่มต้นเซิร์ฟเวอร์:
+   ```bash
+   npm start
+   ```
+   หรือดับเบิลคลิก `start.bat` แล้วเปิดเบราว์เซอร์ไปที่ `http://127.0.0.1:5000/`
 
----
-
-### 📱 การรองรับหน้าจอมือถือ (Mobile-Friendly Responsive Design)
-
-- ออกแบบด้วยแนวคิด **Mobile-First**:
-  - เมนูแถบด้านล่าง (Bottom Navigation Bar) สำหรับหน้าจอมือถือ สะดวกต่อการใช้นิ้วโป้งสัมผัส
-  - ฟอร์มกรอกและอัปโหลดรูปภาพรองรับการกดเรียกใช้งานกล้องสมาร์ทโฟนโดยตรง (`accept="image/*"`)
-  - ตารางปรับเปลี่ยนเป็นการ์ดข้อมูลที่อ่านง่ายเมื่อแสดงผลบนจอเล็ก
-  - รองรับการใช้งานผ่าน Safari, Chrome บน iOS และ Android
-
----
-
-### ⚙️ การประมวลผลและการคำนวณ (English Engine / Thai Output)
-
-ไฟล์ `backend/calculation_engine.js` และ `frontend/js/calculation_engine.js` ทำหน้าที่ประมวลผลตรรกะทั้งหมดเป็นภาษาอังกฤษ:
-- `calculateIsolationDuration()`: คำนวณความต่างเวลา `start_time` และ `expected_end_time` เป็นทศนิยมชั่วโมง (Hours), ตรวจสอบเงื่อนไขเกินเวลา (isOverdue) แล้วแปลงผลลัพธ์เป็นข้อความภาษาไทย เช่น *"4 ชั่วโมง 30 นาที"* หรือ *"เลยกำหนดเวลาแล้ว 1 ชั่วโมง"*
-- `evaluateSafetyRiskScore()`: คำนวณคะแนนความเสี่ยง (0-100) ตามชนิดพลังงานอันตราย (Electrical, Pneumatic, Hydraulic, Chemical, Thermal) และชั่วโมงการทำงาน และประเมินผลลัพธ์เป็นภาษาไทย เช่น *"ความเสี่ยงปานกลาง (Medium Risk) - ระบายแรงดันตกค้าง (Bleed-off) และแขวนป้ายเตือน"*
-- `generateAzureBlobDetails()`: คำนวณชื่อ Blob และสร้าง Endpoint URL ของ Azure
-
----
-
-### 🚀 วิธีการเปิดใช้งาน (How to Run)
-
-#### วิธีที่ 1: ดับเบิลคลิกไฟล์ `start.bat` (สะดวกที่สุดบน Windows)
-1. ดับเบิลคลิกที่ไฟล์ `start.bat`
-2. เลือกหมายเลข `1` เพื่อเปิดหน้าเว็บทันที หรือ หมายเลข `2` เพื่อเปิดใช้งานพร้อม Native PowerShell REST API Server
-
-#### วิธีที่ 2: รันผ่านเบราว์เซอร์โดยตรง (Standalone SPA)
-- เปิดไฟล์ `frontend/index.html` ด้วยเบราว์เซอร์ใดก็ได้ (Chrome, Edge, Firefox) โดยไม่ต้องติดตั้งโปรแกรมเพิ่ม ระบบมีกลไก Local Fallback Storage & Azure Mock ทำงานได้ทันที 100%
-
-#### วิธีที่ 3: รัน Backend ด้วย PowerShell
-```powershell
-powershell -ExecutionPolicy Bypass -File backend\server.ps1 -Port 5000
-```
-เปิดเบราว์เซอร์ไปที่: `http://127.0.0.1:5000/`
+สำหรับขั้นตอนการ Deploy บน **Microsoft Azure App Service** ดูเพิ่มเติมได้ที่ [deploy/DEPLOY_GUIDE.md](deploy/DEPLOY_GUIDE.md)

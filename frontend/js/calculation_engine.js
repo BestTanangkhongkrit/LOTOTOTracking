@@ -1,6 +1,6 @@
 /**
  * LOTOTO Safety System - English Calculation Engine (Client Bundle)
- * 
+ *
  * Logic & Computation: English
  * Output Formatting: Thai (ภาษาไทย)
  */
@@ -13,10 +13,10 @@ class LototoCalculationEngine {
 
     const totalDurationMs = Math.max(0, end.getTime() - start.getTime());
     const totalDurationHours = parseFloat((totalDurationMs / (1000 * 60 * 60)).toFixed(2));
-    
+
     const elapsedMs = Math.max(0, now.getTime() - start.getTime());
     const elapsedHours = parseFloat((elapsedMs / (1000 * 60 * 60)).toFixed(2));
-    
+
     const remainingMs = end.getTime() - now.getTime();
     const isOverdue = remainingMs < 0;
     const remainingHours = parseFloat((Math.abs(remainingMs) / (1000 * 60 * 60)).toFixed(2));
@@ -29,12 +29,9 @@ class LototoCalculationEngine {
       return `${h} ชั่วโมง ${m} นาที`;
     };
 
-    let statusDescriptionTh = '';
-    if (isOverdue) {
-      statusDescriptionTh = `เลยกำหนดเวลาแล้ว ${formatHoursMinutesTh(remainingHours)}`;
-    } else {
-      statusDescriptionTh = `เหลือเวลาอีก ${formatHoursMinutesTh(remainingHours)}`;
-    }
+    const statusDescriptionTh = isOverdue
+      ? `เลยกำหนดเวลาแล้ว ${formatHoursMinutesTh(remainingHours)}`
+      : `เหลือเวลาอีก ${formatHoursMinutesTh(remainingHours)}`;
 
     return {
       calculation: {
@@ -58,7 +55,7 @@ class LototoCalculationEngine {
   static evaluateSafetyRiskScore(energyTypes = [], estimatedHours = 1, isConfinedSpace = false, isHighVoltage = false) {
     let score = 10;
     const factors = [];
-    const normalizedEnergies = (energyTypes || []).map(e => e.trim().toLowerCase());
+    const normalizedEnergies = (energyTypes || []).map(e => String(e).trim().toLowerCase());
 
     if (normalizedEnergies.includes('electrical')) {
       const weight = isHighVoltage ? 35 : 20;
@@ -136,36 +133,6 @@ class LototoCalculationEngine {
         scoreLabel: `${score} / 100 คะแนน`,
         badgeColor,
         safetyGuidelineTh
-      }
-    };
-  }
-
-  static generateAzureBlobDetails({
-    accountName = 'stglototoprod',
-    containerName = 'lototo-isolation-photos',
-    lototoCode = 'LOTO-PAD-01',
-    originalFileName = 'site_isolation.jpg',
-    sasTokenExpiryHours = 24
-  }) {
-    const timestamp = Date.now();
-    const cleanFileName = originalFileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const blobName = `${lototoCode.toLowerCase()}_${timestamp}_${cleanFileName}`;
-    const primaryEndpoint = `https://${accountName}.blob.core.windows.net`;
-    const blobUrl = `${primaryEndpoint}/${containerName}/${blobName}`;
-
-    return {
-      azureCalculation: {
-        accountName,
-        containerName,
-        blobName,
-        primaryEndpoint,
-        blobUrl
-      },
-      resultTh: {
-        storageTypeTh: 'Microsoft Azure Blob Storage',
-        containerNameTh: containerName,
-        blobNameTh: blobName,
-        urlDisplay: blobUrl
       }
     };
   }

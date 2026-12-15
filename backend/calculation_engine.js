@@ -254,51 +254,6 @@ class LototoCalculationEngine {
     };
   }
 
-  /**
-   * Generates Microsoft Azure Blob Storage URL and upload specifications
-   * @param {Object} options
-   */
-  static generateAzureBlobDetails({
-    accountName = 'stglototoprod',
-    containerName = 'lototo-isolation-photos',
-    lototoCode = 'LOTO-PAD-01',
-    originalFileName = 'site_isolation.jpg',
-    sasTokenExpiryHours = 24
-  }) {
-    const timestamp = Date.now();
-    const cleanFileName = originalFileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const blobName = `${lototoCode.toLowerCase()}_${timestamp}_${cleanFileName}`;
-    
-    // Microsoft Azure Blob Storage Endpoint calculation
-    const primaryEndpoint = `https://${accountName}.blob.core.windows.net`;
-    const blobUrl = `${primaryEndpoint}/${containerName}/${blobName}`;
-
-    // Calculate expiry timestamp for SAS (Shared Access Signature) token in English
-    const now = new Date();
-    const expiryTime = new Date(now.getTime() + (sasTokenExpiryHours * 60 * 60 * 1000));
-    const sasTokenMock = `sp=racwd&st=${now.toISOString().slice(0, 19)}Z&se=${expiryTime.toISOString().slice(0, 19)}Z&spr=https&sv=2024-11-04&sr=c&sig=MockAzureSasSignature${timestamp}`;
-    const directUploadUrl = `${blobUrl}?${sasTokenMock}`;
-
-    return {
-      azureCalculation: {
-        accountName,
-        containerName,
-        blobName,
-        primaryEndpoint,
-        blobUrl,
-        directUploadUrl,
-        sasTokenExpiry: expiryTime.toISOString(),
-        sasTokenExpiryHours
-      },
-      resultTh: {
-        storageTypeTh: 'Microsoft Azure Blob Storage (Cloud Container)',
-        containerNameTh: `คอนเทนเนอร์: ${containerName}`,
-        blobNameTh: `ชื่อไฟล์บนคลาวด์: ${blobName}`,
-        urlDisplay: blobUrl
-      }
-    };
-  }
-
   // Translation helpers
   static translateEquipmentStatus(status) {
     const map = {

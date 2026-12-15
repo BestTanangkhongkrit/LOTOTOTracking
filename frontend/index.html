@@ -52,9 +52,9 @@
   <header class="bg-slate-900 text-white sticky top-0 z-40 border-b border-slate-800 shadow-md">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="flex items-center justify-between h-16">
-        
+
         <!-- Left: Brand Logo & Title -->
-        <div class="flex items-center gap-3 cursor-pointer" onclick="App.navigateTo('dashboard')">
+        <div class="flex items-center gap-3 cursor-pointer" onclick="App.currentUser ? App.navigateTo('dashboard') : null">
           <div class="w-10 h-10 rounded-xl bg-amber-500 flex items-center justify-center text-slate-950 font-black text-xl shadow-lg shadow-amber-500/20">
             🔐
           </div>
@@ -66,8 +66,8 @@
           </div>
         </div>
 
-        <!-- Middle: Desktop Navigation Links (Hidden on Mobile) -->
-        <nav class="hidden md:flex items-center gap-1 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60 text-xs">
+        <!-- Middle: Desktop Navigation Links (Visible when authenticated) -->
+        <nav id="desktopNav" class="hidden md:hidden items-center gap-1 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60 text-xs">
           <button data-nav="dashboard" class="px-3.5 py-1.5 rounded-lg text-amber-500 font-bold transition hover:text-white">
             📊 ภาพรวม (Dashboard)
           </button>
@@ -77,27 +77,20 @@
           <button data-nav="approvals" class="hidden px-3.5 py-1.5 rounded-lg text-slate-400 font-semibold transition hover:text-white">
             📋 ศูนย์การอนุมัติ (Approval)
           </button>
-          <button data-nav="accounts" class="px-3.5 py-1.5 rounded-lg text-slate-400 font-semibold transition hover:text-white">
+          <button data-nav="accounts" class="hidden px-3.5 py-1.5 rounded-lg text-slate-400 font-semibold transition hover:text-white">
             👥 จัดการบัญชี (Accounts)
           </button>
         </nav>
 
-        <!-- Right: User Profile & Quick Actions -->
-        <div class="flex items-center gap-2 md:gap-3">
-          <!-- User Display & Switch Profile -->
+        <!-- Right: User Profile & Logout (Visible when authenticated) -->
+        <div id="userControls" class="hidden items-center gap-2 md:gap-3">
           <div class="flex items-center gap-2 pl-2 border-l border-slate-800">
             <div id="currentUserDisplay" class="hidden sm:block"></div>
-            
-            <button id="switchRoleBtn" class="flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl border border-slate-700 transition" title="สลับโปรไฟล์ผู้ใช้สำหรับทดสอบ">
-              <span class="w-6 h-6 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs font-bold">👤</span>
-              <span class="text-xs font-semibold hidden md:inline">สลับผู้ใช้</span>
-            </button>
-
-            <button onclick="App.navigateTo('login')" class="p-1.5 text-slate-400 hover:text-white text-xs" title="ออกจากระบบ / ล็อกอินใหม่">
-              🚪
+            <button onclick="App.logout()" class="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800 hover:bg-rose-600/80 text-slate-200 hover:text-white rounded-xl border border-slate-700 transition text-xs font-semibold" title="ออกจากระบบ">
+              <span>🚪</span>
+              <span class="hidden sm:inline">ออกจากระบบ</span>
             </button>
           </div>
-
         </div>
 
       </div>
@@ -109,16 +102,16 @@
   <!-- ========================================================================= -->
   <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 md:py-6 mobile-pb-safe">
     <div id="mainContent">
-      <!-- Dynamic View Injected by App.js -->
+      <div class="flex items-center justify-center py-20 text-sm text-slate-500">กำลังโหลดระบบ...</div>
     </div>
   </main>
 
   <!-- ========================================================================= -->
-  <!-- MOBILE BOTTOM NAVIGATION (Optimized for Smartphone Screens < 768px) -->
+  <!-- MOBILE BOTTOM NAVIGATION (Visible on mobile when authenticated) -->
   <!-- ========================================================================= -->
-  <nav class="mobile-bottom-nav">
-    <div id="mobileBottomNavGrid" class="grid grid-cols-4 h-16 max-w-md mx-auto">
-      
+  <nav id="mobileBottomNav" class="mobile-bottom-nav hidden">
+    <div id="mobileBottomNavGrid" class="grid grid-cols-3 h-16 max-w-md mx-auto">
+
       <!-- Nav 1: Dashboard -->
       <button data-nav="dashboard" class="flex flex-col items-center justify-center text-slate-500 hover:text-amber-500 transition py-1">
         <span class="text-lg">📊</span>
@@ -137,16 +130,16 @@
         <span class="text-[10px] font-medium mt-0.5">การอนุมัติ</span>
       </button>
 
-      <!-- Nav 4: Manage Account -->
-      <button data-nav="accounts" class="flex flex-col items-center justify-center text-slate-500 hover:text-amber-500 transition py-1">
+      <!-- Nav 4: Manage Account (Admin Only) -->
+      <button data-nav="accounts" class="hidden flex-col items-center justify-center text-slate-500 hover:text-amber-500 transition py-1">
         <span class="text-lg">👥</span>
         <span class="text-[10px] font-medium mt-0.5">ผู้ใช้งาน</span>
       </button>
 
-      <!-- Nav 5: Switch/Auth -->
-      <button data-nav="login" class="flex flex-col items-center justify-center text-slate-500 hover:text-amber-500 transition py-1">
-        <span class="text-lg">🔐</span>
-        <span class="text-[10px] font-medium mt-0.5">โปรไฟล์</span>
+      <!-- Nav 5: Logout -->
+      <button onclick="App.logout()" class="flex flex-col items-center justify-center text-slate-500 hover:text-rose-600 transition py-1">
+        <span class="text-lg">🚪</span>
+        <span class="text-[10px] font-medium mt-0.5">ออกระบบ</span>
       </button>
 
     </div>
@@ -155,11 +148,8 @@
   <!-- ========================================================================= -->
   <!-- JAVASCRIPT BUNDLE -->
   <!-- ========================================================================= -->
-  <!-- 1. English Calculation Engine (Durations, Safety Risk Score, State Machine) -->
   <script src="./js/calculation_engine.js"></script>
-  <!-- 2. Dual Backend Client API (PowerShell / Express REST API + Local Fallback) -->
   <script src="./js/api.js"></script>
-  <!-- 3. Main Application Controller & Thai UI Renderer -->
   <script src="./js/app.js"></script>
 
 </body>

@@ -1,0 +1,508 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+
+const { createApp } = require('../backend/app');
+const AzureBlobStorageService = require('../backend/azure_storage');
+const LototoCalculationEngine = require('../backend/calculation_engine');
+
+function createTestConfig(overrides = {}) {
+  return {
+    port: 0,
+    nodeEnv: 'production',
+    auth: {
+      jwtSecret: 'test-production-jwt-secret-key-at-least-32-chars',
+      jwtExpiresIn: '1h',
+      allowSelfRegister: true,
+      ...(overrides.auth || {})
+    },
+    corsOrigins: [],
+    sql: {},
+    storage: {
+      containerName: 'lototo-isolation-photos',
+      sasExpiryHours: 24
+    },
+    get isAuthConfigured() {
+      return Boolean(this.auth.jwtSecret && this.auth.jwtSecret.length >= 16);
+    },
+    getMissingConfigKeys() {
+      return [];
+    },
+    ...overrides
+  };
+}
+
+class InMemorySqlDbDouble {
+  constructor() {
+    this.isConfigured = true;
+    this.users = [];
+    this.equipment = [];
+    this.requests = [];
+    this.history = [];
+  }
+
+  async checkHealth() {
+    return this.isConfigured;
+  }
+
+  async getUserCount() {
+    return this.users.length;
+  }
+
+  async findUserByUsername(username) {
+    const u = this.users.find(x => x.username.toLowerCase() === String(username).toLowerCase());
+    return u ? { ...u } : null;
+  }
+
+  async findUserById(id, includePasswordHash = false) {
+    const u = this.users.find(x => x.id === id);
+    if (!u) return null;
+    if (includePasswordHash) return { ...u };
+    const { password_hash, ...safe } = u;
+    return safe;
+  }
+
+  async listUsers() {
+    return this.users.map(({ password_hash, ...safe }) => safe);
+  }
+
+  async listApprovers() {
+    return this.users
+      .filter(u => u.role === 'ADMIN' && u.status === 'ACTIVE')
+      .map(u => ({
+        id: u.id,
+        name: u.name,
+        position: u.position,
+        responsible_area: u.responsible_area
+      }));
+  }
+
+  async createUser(userObj) {
+    const now = new Date().toISOString();
+    const record = { ...userObj, created_at: now, updated_at: now };
+    this.users.push(record);
+    return this.findUserById(record.id, false);
+  }
+
+  async updateUser(id, fields) {
+    const idx = this.users.findIndex(u => u.id === id);
+    if (idx === -1) return null;
+    this.users[idx] = {
+      ...this.users[idx],
+      ...fields,
+      updated_at: new Date().toISOString()
+    };
+    return this.findUserById(id, false);
+  }
+
+  async listEquipment() {
+    return this.equipment.map(eq => {
+      const borrower = eq.current_borrower_id
+        ? this.users.find(u => u.id === eq.current_borrower_id)
+        : null;
+      return {
+        ...eq,
+        current_borrower_name: borrower ? borrower.name : null
+      };
+    });
+  }
+
+  async findEquipmentByCode(lototoCode) {
+    const eq = this.equipment.find(e => e.lototo_code === lototoCode);
+    if (!eq) return null;
+    const borrower = eq.current_borrower_id
+      ? this.users.find(u => u.id === eq.current_borrower_id)
+      : null;
+    return {
+      ...eq,
+      current_borrower_name: borrower ? borrower.name : null
+    };
+  }
+
+  async createEquipment(eqObj) {
+    const record = {
+      ...eqObj,
+      current_borrower_id: null,
+      current_request_id: null,
+      updated_at: new Date().toISOString()
+    };
+    this.equipment.push(record);
+    return this.findEquipmentByCode(record.lototo_code);
+  }
+
+  async listRequests() {
+    return [...this.requests].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  }
+
+  async getRequestHistory(requestId) {
+    return this.history.filter(h => h.request_id === requestId);
+  }
+
+  async createRequestWithTransaction(reqObj, historyEntries) {
+    const eq = this.equipment.find(e => e.lototo_code === reqObj.lototo_code && e.equipment_status === 'AVAILABLE');
+    if (!eq) {
+      const err = new Error('อุปกรณ์ LOTOTO ที่เลือกไม่พร้อมใช้งานหรือไม่พบในคลัง');
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const now = new Date().toISOString();
+    eq.equipment_status = reqObj.approval_status === 'APPROVED' ? 'LOCKED' : 'BORROWED';
+    eq.current_borrower_id = reqObj.requester_id;
+    eq.current_request_id = reqObj.id;
+    eq.updated_at = now;
+
+    const record = { ...reqObj, created_at: now, updated_at: now };
+    this.requests.push(record);
+    for (const h of historyEntries) {
+      this.history.push({ ...h, request_id: reqObj.id });
+    }
+    return { ...record };
+  }
+
+  async executeRequestActionWithTransaction({ requestId, action, actorId, actorName, comment, lenderSignature, returnSignature }) {
+    const req = this.requests.find(r => r.id === requestId);
+    if (!req) {
+      const err = new Error('ไม่พบคำขอที่ระบุ');
+      err.statusCode = 404;
+      throw err;
+    }
+    const act = action.toUpperCase();
+    if ((act === 'APPROVE' || act === 'REJECT') && req.approval_status !== 'PENDING') {
+      const err = new Error('Invalid transition');
+      err.statusCode = 409;
+      throw err;
+    }
+    if (act === 'RETURN' && req.approval_status !== 'APPROVED') {
+      const err = new Error('Invalid transition');
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const eq = this.equipment.find(e => e.lototo_code === req.lototo_code);
+    const now = new Date().toISOString();
+
+    if (act === 'APPROVE') {
+      req.approval_status = 'APPROVED';
+      req.approver_id = actorId;
+      req.approver_name = actorName;
+      req.approver_comment = comment || null;
+      req.lender_signature = lenderSignature;
+      req.lender_signed_at = now;
+      req.approved_at = now;
+      if (eq) {
+        eq.equipment_status = 'LOCKED';
+        eq.updated_at = now;
+      }
+    } else if (act === 'REJECT') {
+      req.approval_status = 'REJECTED';
+      req.approver_id = actorId;
+      req.approver_name = actorName;
+      req.approver_comment = comment || null;
+      if (eq) {
+        eq.equipment_status = 'AVAILABLE';
+        eq.current_borrower_id = null;
+        eq.current_request_id = null;
+        eq.updated_at = now;
+      }
+    } else if (act === 'RETURN') {
+      req.approval_status = 'RETURNED';
+      req.return_signature = returnSignature;
+      req.return_receiver_id = actorId;
+      req.return_receiver_name = actorName;
+      req.actual_return_time = now;
+      if (eq) {
+        eq.equipment_status = 'AVAILABLE';
+        eq.current_borrower_id = null;
+        eq.current_request_id = null;
+        eq.updated_at = now;
+      }
+    }
+    req.updated_at = now;
+
+    this.history.push({
+      id: `HIST-${Date.now()}-${Math.random()}`,
+      request_id: requestId,
+      actor_id: actorId,
+      actor_name: actorName,
+      action: act === 'APPROVE' ? 'APPROVED' : act === 'REJECT' ? 'REJECTED' : 'RETURNED',
+      comment: comment || null,
+      timestamp: now
+    });
+
+    return { ...req };
+  }
+}
+
+class InMemoryStorageDouble {
+  constructor() {
+    this.isConfigured = true;
+    this.uploads = [];
+  }
+
+  async uploadIsolationPhoto({ lototoCode, fileName }) {
+    const blobName = `${lototoCode.toLowerCase()}_test_${fileName}`;
+    const blobUrl = `https://testaccount.blob.core.windows.net/lototo-isolation-photos/${blobName}`;
+    this.uploads.push({ blobName, blobUrl });
+    return {
+      success: true,
+      blobUrl,
+      blobName,
+      container: 'lototo-isolation-photos',
+      account: 'testaccount'
+    };
+  }
+
+  getReadSasUrl(blobName, baseUrl) {
+    return `${baseUrl}?sv=2024-11-04&sp=r&sig=signed`;
+  }
+}
+
+async function startTestServer(db = new InMemorySqlDbDouble(), storage = new InMemoryStorageDouble(), configOverrides = {}) {
+  const config = createTestConfig(configOverrides);
+  const app = createApp({ config, db, storage });
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  return { server, baseUrl, db, storage };
+}
+
+async function jsonFetch(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const res = await fetch(url, {
+    method: options.method || 'GET',
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined
+  });
+  const data = await res.json();
+  return { status: res.status, data };
+}
+
+test('Calculation engine computes duration and multi-energy risk score accurately', () => {
+  const dur = LototoCalculationEngine.calculateIsolationDuration('2026-12-15T08:00:00Z', '2026-12-15T18:00:00Z');
+  assert.equal(dur.calculation.totalDurationHours, 10);
+
+  const risk = LototoCalculationEngine.evaluateSafetyRiskScore(['Electrical', 'Chemical'], 10);
+  // Base 10 + Electrical 20 + Chemical 25 + >8h 10 = 65 (HIGH)
+  assert.equal(risk.calculation.score, 65);
+  assert.equal(risk.calculation.riskLevel, 'HIGH');
+});
+
+test('AzureBlobStorageService throws when unconfigured (no mock emulation)', async () => {
+  const storage = new AzureBlobStorageService({ connectionString: '', containerName: 'lototo-isolation-photos' });
+  assert.equal(storage.isConfigured, false);
+  await assert.rejects(
+    () =>
+      storage.uploadIsolationPhoto({
+        lototoCode: 'LOTO-01',
+        fileName: 'test.png',
+        mimeType: 'image/png',
+        fileContent: 'data:image/png;base64,iVBORw0KGgo='
+      }),
+    /Azure Blob Storage/
+  );
+});
+
+test('Full-stack API lifecycle: initial setup, RBAC, dual-sign verification, Blob SAS, and state transitions', async (t) => {
+  const { server, baseUrl, storage } = await startTestServer();
+  t.after(() => server.close());
+
+  // 1. Health & setup-status before any user exists
+  const statusRes = await jsonFetch(`${baseUrl}/api/status`);
+  assert.equal(statusRes.status, 200);
+  assert.equal(statusRes.data.status, 'ONLINE');
+  assert.equal(statusRes.data.databaseConnected, true);
+
+  const setupStatus1 = await jsonFetch(`${baseUrl}/api/auth/setup-status`);
+  assert.equal(setupStatus1.data.needsSetup, true);
+
+  // 2. Create first ADMIN via /api/auth/setup
+  const setupRes = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'she_admin',
+      password: 'StrongPassword123',
+      name: 'ณรงค์ ปลอดภัย',
+      position: 'เจ้าหน้าที่ความปลอดภัย SHE',
+      responsible_area: 'ฝ่ายความปลอดภัย'
+    }
+  });
+  assert.equal(setupRes.status, 201);
+  assert.equal(setupRes.data.user.role, 'ADMIN');
+  assert.equal(setupRes.data.user.password_hash, undefined);
+  const adminToken = setupRes.data.token;
+
+  // 3. Setup endpoint must permanently lock after first user exists
+  const setupLocked = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'attacker',
+      password: 'StrongPassword123',
+      name: 'Attacker',
+      position: 'Hacker',
+      responsible_area: 'None'
+    }
+  });
+  assert.equal(setupLocked.status, 403);
+
+  // 4. Public registration MUST force OPERATOR even if client sends role='ADMIN'
+  const regRes = await jsonFetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    body: {
+      username: 'somchai_tech',
+      password: 'TechPassword123',
+      name: 'สมชาย ช่างซ่อม',
+      position: 'ช่างซ่อมบำรุง',
+      responsible_area: 'Line 1',
+      role: 'ADMIN'
+    }
+  });
+  assert.equal(regRes.status, 201);
+  assert.equal(regRes.data.user.role, 'OPERATOR');
+  const operatorToken = regRes.data.token;
+
+  // 5. OPERATOR cannot list users or add equipment
+  const opUsers = await jsonFetch(`${baseUrl}/api/users`, {
+    headers: { Authorization: `Bearer ${operatorToken}` }
+  });
+  assert.equal(opUsers.status, 403);
+
+  const opAddEq = await jsonFetch(`${baseUrl}/api/equipment`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${operatorToken}` },
+    body: { lototo_code: 'LOTO-PAD-01', name: 'Padlock #1', category: 'Padlock', storage_location: 'Station A' }
+  });
+  assert.equal(opAddEq.status, 403);
+
+  // 6. ADMIN adds equipment (duplicate rejected with 409)
+  const addEq1 = await jsonFetch(`${baseUrl}/api/equipment`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { lototo_code: 'LOTO-PAD-01', name: 'Safety Padlock #1', category: 'Padlock', storage_location: 'Station A' }
+  });
+  assert.equal(addEq1.status, 201);
+
+  const dupEq = await jsonFetch(`${baseUrl}/api/equipment`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { lototo_code: 'LOTO-PAD-01', name: 'Duplicate', category: 'Padlock', storage_location: 'Station A' }
+  });
+  assert.equal(dupEq.status, 409);
+
+  // 7. OPERATOR cannot bypass approval by spoofing lender_signature without valid approver_password
+  const fakeDualSign = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${operatorToken}` },
+    body: {
+      lototo_code: 'LOTO-PAD-01',
+      target_machine_tag: 'PUMP-01',
+      work_description: 'Bearing replacement',
+      energy_types: ['Electrical'],
+      start_time: '2026-12-15T08:00:00Z',
+      expected_end_time: '2026-12-15T12:00:00Z',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      approval_status: 'APPROVED',
+      approver_id: setupRes.data.user.id,
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      approver_password: 'wrong-password'
+    }
+  });
+  assert.equal(fakeDualSign.status, 403);
+
+  // 8. OPERATOR submits valid PENDING request with isolation photo uploaded to Blob Storage
+  const createReq = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${operatorToken}` },
+    body: {
+      lototo_code: 'LOTO-PAD-01',
+      target_machine_tag: 'PUMP-01',
+      work_description: 'Bearing replacement',
+      energy_types: ['Electrical', 'Hydraulic'],
+      start_time: '2026-12-15T08:00:00Z',
+      expected_end_time: '2026-12-15T12:00:00Z',
+      photo_name: 'pump.png',
+      photo_mime_type: 'image/png',
+      photo_base64: 'data:image/png;base64,iVBORw0KGgo=',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(createReq.status, 201);
+  assert.equal(createReq.data.request.approval_status, 'PENDING');
+  assert.equal(storage.uploads.length, 1);
+  assert.match(createReq.data.request.isolation_photo_url, /\?sv=.*sig=signed/);
+
+  const reqId = createReq.data.request.id;
+
+  // 9. Borrowing the same BORROWED lock fails with 409
+  const doubleBorrow = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${operatorToken}` },
+    body: {
+      lototo_code: 'LOTO-PAD-01',
+      target_machine_tag: 'PUMP-02',
+      work_description: 'Another job',
+      energy_types: ['Electrical'],
+      start_time: '2026-12-15T08:00:00Z',
+      expected_end_time: '2026-12-15T12:00:00Z',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(doubleBorrow.status, 409);
+
+  // 10. OPERATOR cannot approve requests
+  const opApprove = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${operatorToken}` },
+    body: {
+      request_id: reqId,
+      action: 'APPROVE',
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(opApprove.status, 403);
+
+  // 11. ADMIN approves and then returns equipment; audit trail records every transition
+  const approveRes = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      request_id: reqId,
+      action: 'APPROVE',
+      approver_comment: 'Verified zero energy',
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(approveRes.status, 200);
+  assert.equal(approveRes.data.request.approval_status, 'APPROVED');
+
+  const returnRes = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      request_id: reqId,
+      action: 'RETURN',
+      approver_comment: 'Tryout OK',
+      return_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(returnRes.status, 200);
+  assert.equal(returnRes.data.request.approval_status, 'RETURNED');
+
+  const histRes = await jsonFetch(`${baseUrl}/api/requests/${reqId}/history`, {
+    headers: { Authorization: `Bearer ${operatorToken}` }
+  });
+  assert.equal(histRes.status, 200);
+  assert.deepEqual(
+    histRes.data.history.map(h => h.action),
+    ['SUBMITTED', 'APPROVED', 'RETURNED']
+  );
+
+  // 12. Unknown API route returns JSON 404 (not SPA HTML)
+  const missingApi = await jsonFetch(`${baseUrl}/api/does-not-exist`);
+  assert.equal(missingApi.status, 404);
+  assert.equal(missingApi.data.success, false);
+});
