@@ -208,17 +208,21 @@ const ApiClient = {
     });
   },
 
-  async executeRequestAction(requestId, action, approverComment, signatureData = null) {
+  async executeRequestAction(requestId, action, approverComment, signatureData = null, checklist = null) {
     const act = action.toUpperCase();
+    const payload = {
+      request_id: requestId,
+      action: act,
+      approver_comment: approverComment,
+      lender_signature: act !== 'RETURN' ? signatureData : null,
+      return_signature: act === 'RETURN' ? signatureData : null
+    };
+    if (checklist !== null && checklist !== undefined) {
+      payload.checklist = checklist;
+    }
     return this.request('/requests/action', {
       method: 'POST',
-      body: {
-        request_id: requestId,
-        action: act,
-        approver_comment: approverComment,
-        lender_signature: act !== 'RETURN' ? signatureData : null,
-        return_signature: act === 'RETURN' ? signatureData : null
-      }
+      body: payload
     });
   }
 };

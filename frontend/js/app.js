@@ -38,6 +38,52 @@ function groupToSlug(groupCode) {
   return String(groupCode || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
 }
 
+const BORROW_KEY_CHECKLIST = [
+  {
+    id: 'verify_lock_and_key_code',
+    label: 'ตรวจสอบรหัสแม่กุญแจและลูกกุญแจตรงตามรายการที่ขอยืม (1 แม่กุญแจ : 1 ลูกกุญแจ)'
+  },
+  {
+    id: 'verify_lock_condition_and_tag',
+    label: 'ตรวจสภาพแม่กุญแจ ก้ามปู (Hasp) และป้ายเตือน Danger Tag พร้อมใช้งานและระบุชื่อผู้ยืมชัดเจน'
+  },
+  {
+    id: 'verify_isolation_point_and_area',
+    label: 'ยืนยันจุดตัดแยกพลังงาน หมายเลขเครื่องจักร และพื้นที่การทำงานถูกต้องตรงกัน'
+  },
+  {
+    id: 'verify_zero_energy_tryout',
+    label: 'ตัดแยกแหล่งพลังงานอันตรายและทดสอบ Tryout ยืนยันพลังงานเป็นศูนย์ (Zero Energy) แล้ว'
+  },
+  {
+    id: 'verify_key_custody_rule',
+    label: 'ผู้ขอยืมรับทราบข้อกำหนดการถือลูกกุญแจไว้กับตัวตลอดเวลา และห้ามส่งต่อให้ผู้อื่น'
+  }
+];
+
+const RETURN_KEY_CHECKLIST = [
+  {
+    id: 'verify_work_completed_and_tools_cleared',
+    label: 'งานซ่อมบำรุงเสร็จสมบูรณ์ เก็บเครื่องมือและวัสดุออกจากพื้นที่เครื่องจักรครบถ้วน'
+  },
+  {
+    id: 'verify_personnel_safe_and_guards_restored',
+    label: 'ตรวจสอบความปลอดภัยพื้นที่ ไม่มีผู้ปฏิบัติงานในจุดอันตราย และติดตั้งฝาครอบ/การ์ดกลับครบแล้ว'
+  },
+  {
+    id: 'verify_affected_notified_before_unlock',
+    label: 'แจ้งหัวหน้างาน/เจ้าของพื้นที่และผู้เกี่ยวข้องทุกคนก่อนปลดล็อกและจ่ายพลังงานกลับ'
+  },
+  {
+    id: 'verify_lock_tag_removed_and_key_returned',
+    label: 'ปลดแม่กุญแจและป้ายเตือนออกจากจุดล็อกแล้ว พร้อมส่งคืนแม่กุญแจและลูกกุญแจครบถ้วนตรงรหัส'
+  },
+  {
+    id: 'verify_equipment_stored_ready',
+    label: 'ตรวจสภาพอุปกรณ์ LOTOTO ไม่ชำรุด และจัดเก็บกลับเข้าตู้สถานีในสถานะพร้อมใช้งาน'
+  }
+];
+
 /**
  * Reusable Digital Signature Pad Manager (Mouse + Touch + Stylus via Pointer Events)
  */
@@ -174,6 +220,7 @@ const App = {
   activeFilter: 'ALL',
   activeApprovalAreaFilter: 'ALL',
   activeAreaMainFilter: 'ALL',
+  checklistDrafts: {},
 
   async init() {
     window.ApiClient.onUnauthorized = (msg) => this.handleUnauthorized(msg);
@@ -229,6 +276,7 @@ const App = {
     this.approvers = [];
     this.workAreas = [];
     this.workAreaHierarchy = [];
+    this.checklistDrafts = {};
     this.renderHeader();
     if (msg) this.showToast(msg, 'info');
     this.showUnauthenticatedEntry();
@@ -243,6 +291,7 @@ const App = {
     this.approvers = [];
     this.workAreas = [];
     this.workAreaHierarchy = [];
+    this.checklistDrafts = {};
     this.renderHeader();
     this.showToast('ออกจากระบบเรียบร้อยแล้ว', 'info');
     this.showUnauthenticatedEntry();
@@ -1888,8 +1937,152 @@ const App = {
   },
 
   // --------------------------------------------------------------------------
-  // 3. APPROVAL PAGE (Admin Only)
+  // 3. APPROVAL PAGE (Admin Only) - Borrow & Return Lock/Key Checklist Center
   // --------------------------------------------------------------------------
+  getChecklistTemplate(phase) {
+    return phase === 'RETURN' ? RETURN_KEY_CHECKLIST : BORROW_KEY_CHECKLIST;
+  },
+
+  getChecklistDraft(requestId, phase) {
+    if (!this.checklistDrafts[requestId]) {
+      this.checklistDrafts[requestId] = { BORROW: {}, RETURN: {} };
+    }
+    const key = phase === 'RETURN' ? 'RETURN' : 'BORROW';
+    if (!this.checklistDrafts[requestId][key]) {
+      this.checklistDrafts[requestId][key] = {};
+    }
+    return this.checklistDrafts[requestId][key];
+  },
+
+  getChecklistProgress(requestId, phase) {
+    const template = this.getChecklistTemplate(phase);
+    const draft = this.getChecklistDraft(requestId, phase);
+    const checkedCount = template.filter(item => Boolean(draft[item.id])).length;
+    const totalCount = template.length;
+    return {
+      checkedCount,
+      totalCount,
+      isComplete: checkedCount === totalCount
+    };
+  },
+
+  buildChecklistPayload(requestId, phase) {
+    const template = this.getChecklistTemplate(phase);
+    const draft = this.getChecklistDraft(requestId, phase);
+    return template.map(item => ({
+      id: item.id,
+      label: item.label,
+      checked: Boolean(draft[item.id])
+    }));
+  },
+
+  syncChecklistUi(requestId, phase) {
+    const key = phase === 'RETURN' ? 'RETURN' : 'BORROW';
+    const template = this.getChecklistTemplate(key);
+    const draft = this.getChecklistDraft(requestId, key);
+    const { checkedCount, totalCount, isComplete } = this.getChecklistProgress(requestId, key);
+    const safeId = groupToSlug(requestId);
+
+    template.forEach(item => {
+      const checked = Boolean(draft[item.id]);
+      const cardCb = document.getElementById(`cardChk_${key}_${safeId}_${item.id}`);
+      const cardRow = document.getElementById(`cardChkRow_${key}_${safeId}_${item.id}`);
+      if (cardCb) cardCb.checked = checked;
+      if (cardRow) {
+        cardRow.classList.toggle('bg-emerald-50/80', checked);
+        cardRow.classList.toggle('border-emerald-200', checked);
+        cardRow.classList.toggle('bg-white', !checked);
+        cardRow.classList.toggle('border-slate-200', !checked);
+      }
+
+      const modalCb = document.getElementById(`modalChk_${key}_${safeId}_${item.id}`);
+      const modalRow = document.getElementById(`modalChkRow_${key}_${safeId}_${item.id}`);
+      if (modalCb) modalCb.checked = checked;
+      if (modalRow) {
+        modalRow.classList.toggle('bg-emerald-50/80', checked);
+        modalRow.classList.toggle('border-emerald-200', checked);
+        modalRow.classList.toggle('bg-white', !checked);
+        modalRow.classList.toggle('border-slate-200', !checked);
+      }
+    });
+
+    const cardProg = document.getElementById(`cardChkProg_${key}_${safeId}`);
+    if (cardProg) {
+      cardProg.innerText = isComplete
+        ? `✓ ตรวจครบ ${checkedCount}/${totalCount}`
+        : `ตรวจแล้ว ${checkedCount}/${totalCount}`;
+      cardProg.className = isComplete
+        ? 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200'
+        : 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200';
+    }
+
+    const cardToggleAll = document.getElementById(`cardChkAll_${key}_${safeId}`);
+    if (cardToggleAll) {
+      cardToggleAll.innerText = isComplete ? 'ล้างทั้งหมด' : '✓ ติ๊กผ่านทั้งหมด';
+    }
+
+    const cardBtnCount = document.getElementById(`cardChkBtnCount_${key}_${safeId}`);
+    if (cardBtnCount) {
+      cardBtnCount.innerText = `(${checkedCount}/${totalCount})`;
+    }
+
+    const modalProg = document.getElementById(`modalChkProg_${key}_${safeId}`);
+    if (modalProg) {
+      modalProg.innerText = isComplete
+        ? `✓ ตรวจครบ ${checkedCount}/${totalCount} รายการ`
+        : `ตรวจเช็คแล้ว ${checkedCount}/${totalCount} รายการ`;
+      modalProg.className = isComplete
+        ? 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200'
+        : 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200';
+    }
+
+    const modalToggleAll = document.getElementById(`modalChkAll_${key}_${safeId}`);
+    if (modalToggleAll) {
+      modalToggleAll.innerText = isComplete ? 'ล้างทั้งหมด' : '✓ ติ๊กผ่านทั้งหมด';
+    }
+  },
+
+  toggleChecklistItem(requestId, phase, itemId, isChecked) {
+    const key = phase === 'RETURN' ? 'RETURN' : 'BORROW';
+    const draft = this.getChecklistDraft(requestId, key);
+    draft[itemId] = Boolean(isChecked);
+    this.syncChecklistUi(requestId, key);
+  },
+
+  toggleAllChecklistItems(requestId, phase) {
+    const key = phase === 'RETURN' ? 'RETURN' : 'BORROW';
+    const template = this.getChecklistTemplate(key);
+    const draft = this.getChecklistDraft(requestId, key);
+    const { isComplete } = this.getChecklistProgress(requestId, key);
+    const nextVal = !isComplete;
+    template.forEach(item => {
+      draft[item.id] = nextVal;
+    });
+    this.syncChecklistUi(requestId, key);
+  },
+
+  renderCompletedChecklistRows(savedChecklist, template, fallbackNote = 'ยืนยันเรียบร้อยแล้ว') {
+    const hasSaved = Array.isArray(savedChecklist) && savedChecklist.length > 0;
+    const rows = hasSaved ? savedChecklist : template.map(item => ({ ...item, checked: true }));
+
+    return `
+      <div class="space-y-1.5">
+        ${rows.map((item, idx) => {
+          const isOk = Boolean(item.checked);
+          return `
+            <div class="flex items-start gap-2 p-2 rounded-xl border ${isOk ? 'bg-emerald-50/60 border-emerald-200/80 text-slate-700' : 'bg-rose-50/60 border-rose-200 text-rose-800'} text-xs">
+              <span class="w-4 h-4 rounded flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5 ${isOk ? 'bg-emerald-600 text-white' : 'bg-rose-500 text-white'}">
+                ${isOk ? '✓' : '✕'}
+              </span>
+              <span class="leading-snug">${idx + 1}. ${escapeHtml(item.label)}</span>
+            </div>
+          `;
+        }).join('')}
+        ${!hasSaved ? `<div class="text-[10px] text-slate-400 italic pt-0.5">* ${escapeHtml(fallbackNote)}</div>` : ''}
+      </div>
+    `;
+  },
+
   renderApprovalsPage(container) {
     if (!this.isAdmin()) {
       container.innerHTML = `
@@ -1920,41 +2113,86 @@ const App = {
     }
 
     const pendingCount = this.requests.filter(r => r.approval_status === 'PENDING').length;
+    const approvedCount = this.requests.filter(r => r.approval_status === 'APPROVED').length;
+    const returnedCount = this.requests.filter(r => r.approval_status === 'RETURNED').length;
+    const rejectedCount = this.requests.filter(r => r.approval_status === 'REJECTED').length;
 
     container.innerHTML = `
       <div class="space-y-6">
+        <!-- Header Banner -->
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div class="flex items-center gap-2">
-              <h1 class="text-lg md:text-xl font-bold text-slate-800">ศูนย์การพิจารณาและอนุมัติ LOTOTO</h1>
-              ${pendingCount > 0 ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700 animate-pulse">${pendingCount} รายการรอพิจารณา</span>` : ''}
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-lg md:text-xl font-bold text-slate-800">📋 ศูนย์การพิจารณาและอนุมัติ LOTOTO</h1>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-200">
+                เช็คลิสต์ยืม–คืนกุญแจล็อก
+              </span>
+              ${pendingCount > 0 ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700 animate-pulse">${pendingCount} รายการรอเช็คยืมกุญแจ</span>` : ''}
             </div>
-            <p class="text-xs text-slate-500 mt-1">ตรวจสอบความเสี่ยง จุดตัดแยกพลังงาน และดำเนินการอนุมัติหรือปฏิเสธคำขอ</p>
+            <p class="text-xs text-slate-500 mt-1">
+              ตรวจสอบรายการเช็คลิสต์ก่อนอนุมัติจ่ายกุญแจนำไปล็อก (ขั้นตอนที่ 1) และตรวจเช็คลิสต์รับคืนกุญแจหลังปลดล็อก (ขั้นตอนที่ 2)
+            </p>
           </div>
 
           <div class="flex items-center gap-2">
             <button onclick="App.navigateTo('request')" class="px-3.5 py-2 text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl transition shadow">
-              + สร้างคำขอใหม่
+              + สร้างคำขอยืมกุญแจ
             </button>
           </div>
         </div>
 
+        <!-- Key Borrow & Return Summary KPI Bar -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <button type="button" onclick="App.setApprovalFilter('PENDING')" class="text-left bg-white rounded-xl p-3.5 border ${this.activeFilter === 'PENDING' ? 'border-amber-400 ring-2 ring-amber-200' : 'border-slate-200'} shadow-sm hover:border-amber-300 transition">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-slate-500">รอเช็คอนุมัติยืมกุญแจ</span>
+              <span class="text-base">🔑</span>
+            </div>
+            <div class="mt-1.5 text-xl font-extrabold ${pendingCount > 0 ? 'text-amber-600' : 'text-slate-800'}">${pendingCount} <span class="text-xs font-normal text-slate-400">รายการ</span></div>
+          </button>
+
+          <button type="button" onclick="App.setApprovalFilter('APPROVED')" class="text-left bg-white rounded-xl p-3.5 border ${this.activeFilter === 'APPROVED' ? 'border-emerald-400 ring-2 ring-emerald-200' : 'border-slate-200'} shadow-sm hover:border-emerald-300 transition">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-slate-500">กำลังล็อก / รอคืนกุญแจ</span>
+              <span class="text-base">🔐</span>
+            </div>
+            <div class="mt-1.5 text-xl font-extrabold ${approvedCount > 0 ? 'text-emerald-600' : 'text-slate-800'}">${approvedCount} <span class="text-xs font-normal text-slate-400">ชุด</span></div>
+          </button>
+
+          <button type="button" onclick="App.setApprovalFilter('RETURNED')" class="text-left bg-white rounded-xl p-3.5 border ${this.activeFilter === 'RETURNED' ? 'border-sky-400 ring-2 ring-sky-200' : 'border-slate-200'} shadow-sm hover:border-sky-300 transition">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-slate-500">ตรวจรับคืนกุญแจแล้ว</span>
+              <span class="text-base">✅</span>
+            </div>
+            <div class="mt-1.5 text-xl font-extrabold text-sky-700">${returnedCount} <span class="text-xs font-normal text-slate-400">รายการ</span></div>
+          </button>
+
+          <button type="button" onclick="App.setApprovalFilter('REJECTED')" class="text-left bg-white rounded-xl p-3.5 border ${this.activeFilter === 'REJECTED' ? 'border-rose-400 ring-2 ring-rose-200' : 'border-slate-200'} shadow-sm hover:border-rose-300 transition">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-slate-500">ปฏิเสธ / ยกเลิก</span>
+              <span class="text-base">❌</span>
+            </div>
+            <div class="mt-1.5 text-xl font-extrabold text-rose-600">${rejectedCount} <span class="text-xs font-normal text-slate-400">รายการ</span></div>
+          </button>
+        </div>
+
+        <!-- Filters -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
             <button onclick="App.setApprovalFilter('ALL')" class="px-3 py-1.5 rounded-xl font-semibold transition shrink-0 ${this.activeFilter === 'ALL' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
               ทั้งหมด (${this.requests.length})
             </button>
             <button onclick="App.setApprovalFilter('PENDING')" class="px-3 py-1.5 rounded-xl font-semibold transition shrink-0 ${this.activeFilter === 'PENDING' ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
-              ⏳ รอการอนุมัติ (${pendingCount})
+              🔑 รอเช็คยืมกุญแจ (${pendingCount})
             </button>
             <button onclick="App.setApprovalFilter('APPROVED')" class="px-3 py-1.5 rounded-xl font-semibold transition shrink-0 ${this.activeFilter === 'APPROVED' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
-              ✅ อนุมัติแล้ว (${this.requests.filter(r => r.approval_status === 'APPROVED').length})
+              🔐 กำลังล็อก / รอคืนกุญแจ (${approvedCount})
             </button>
             <button onclick="App.setApprovalFilter('RETURNED')" class="px-3 py-1.5 rounded-xl font-semibold transition shrink-0 ${this.activeFilter === 'RETURNED' ? 'bg-sky-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
-              🔄 ปลดล็อก/คืนแล้ว (${this.requests.filter(r => r.approval_status === 'RETURNED').length})
+              ✅ คืนกุญแจแล้ว (${returnedCount})
             </button>
             <button onclick="App.setApprovalFilter('REJECTED')" class="px-3 py-1.5 rounded-xl font-semibold transition shrink-0 ${this.activeFilter === 'REJECTED' ? 'bg-rose-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
-              ❌ ปฏิเสธ (${this.requests.filter(r => r.approval_status === 'REJECTED').length})
+              ❌ ปฏิเสธ (${rejectedCount})
             </button>
           </div>
 
@@ -1972,127 +2210,284 @@ const App = {
           </div>
         </div>
 
-        <div class="space-y-4">
+        <!-- Borrow & Return Key Checklist Cards -->
+        <div class="space-y-5">
           ${filteredRequests.length === 0 ? `
             <div class="bg-white rounded-2xl p-12 text-center border border-slate-200">
               <div class="text-4xl">📋</div>
-              <div class="font-bold text-slate-700 mt-2 text-base">ไม่พบรายการคำขอในหมวดหมู่นี้</div>
-              <div class="text-xs text-slate-400 mt-1">เลือกตัวกรองอื่น หรือสร้างคำขอใหม่ได้เลย</div>
+              <div class="font-bold text-slate-700 mt-2 text-base">ไม่พบรายการเช็คลิสต์ยืม–คืนกุญแจในหมวดหมู่นี้</div>
+              <div class="text-xs text-slate-400 mt-1">เลือกตัวกรองสถานะ/พื้นที่อื่น หรือสร้างคำขอยืมกุญแจใหม่ได้เลย</div>
             </div>
           ` : filteredRequests.map(req => {
-            const statusInfo = window.LototoCalculationEngine
-              ? window.LototoCalculationEngine.translateApprovalStatus(req.approval_status)
-              : { labelTh: req.approval_status, bg: 'bg-gray-100 text-gray-800' };
+            const statusMeta = {
+              PENDING: { label: '🔑 รอเช็คลิสต์อนุมัติยืมกุญแจ', cls: 'bg-amber-100 text-amber-900 border-amber-200' },
+              APPROVED: { label: '🔐 กำลังล็อกใช้งาน (รอเช็คคืนกุญแจ)', cls: 'bg-emerald-100 text-emerald-900 border-emerald-200' },
+              RETURNED: { label: '✅ ปลดล็อกและคืนกุญแจครบแล้ว', cls: 'bg-sky-100 text-sky-900 border-sky-200' },
+              REJECTED: { label: '❌ ปฏิเสธคำขอยืมกุญแจ', cls: 'bg-rose-100 text-rose-800 border-rose-200' }
+            }[req.approval_status] || { label: req.approval_status, cls: 'bg-slate-100 text-slate-700 border-slate-200' };
 
             const dur = window.LototoCalculationEngine
               ? window.LototoCalculationEngine.calculateIsolationDuration(req.start_time, req.expected_end_time)
-              : { calculation: { totalDurationHours: req.estimated_duration_hours || 0 }, resultTh: { formattedDuration: `${req.estimated_duration_hours} ชม.` } };
+              : { calculation: { totalDurationHours: req.estimated_duration_hours || 0, isOverdue: false }, resultTh: { formattedDuration: `${req.estimated_duration_hours} ชม.` } };
 
             const energies = Array.isArray(req.energy_types) ? req.energy_types : (req.energy_types ? [req.energy_types] : []);
+            const safeId = groupToSlug(req.id);
+            const borrowDraft = this.getChecklistDraft(req.id, 'BORROW');
+            const borrowProg = this.getChecklistProgress(req.id, 'BORROW');
+            const returnDraft = this.getChecklistDraft(req.id, 'RETURN');
+            const returnProg = this.getChecklistProgress(req.id, 'RETURN');
 
             return `
-              <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm lototo-card">
-                <div class="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                  <div class="space-y-2 flex-1">
-                    <div class="flex items-center flex-wrap gap-2">
-                      <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-900 text-white">${escapeHtml(req.request_number)}</span>
-                      <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full ${statusInfo.bg}">${escapeHtml(statusInfo.labelTh)}</span>
-                      <span class="text-xs text-slate-400">ยื่นเมื่อ ${new Date(req.created_at).toLocaleString('th-TH')}</span>
-                    </div>
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <!-- Card Top Strip: Key Code, Status, Area, Quick Buttons -->
+                <div class="bg-slate-900 text-white px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div class="flex items-center flex-wrap gap-2">
+                    <span class="font-mono text-xs font-extrabold px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 shadow-sm">
+                      🔐 ${escapeHtml(req.lototo_code)}
+                    </span>
+                    <span class="text-xs font-semibold text-slate-200">${escapeHtml(req.equipment_name)}</span>
+                    <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                      ${escapeHtml(req.request_number)}
+                    </span>
+                    <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${statusMeta.cls}">
+                      ${escapeHtml(statusMeta.label)}
+                    </span>
+                  </div>
 
-                    <div class="text-base font-bold text-slate-800">
-                      ${escapeHtml(req.target_machine_tag)} - <span class="text-slate-600 font-normal">${escapeHtml(req.work_description)}</span>
-                    </div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    ${req.isolation_photo_url ? `
+                      <button type="button" onclick="App.showPhotoModalByReqId('${escapeHtml(req.id)}')" class="px-2.5 py-1 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 rounded-lg transition">
+                        📷 ดูรูปจุดตัดแยก
+                      </button>
+                    ` : ''}
+                    <button type="button" onclick="App.showRequestDetailModal('${escapeHtml(req.id)}')" class="px-2.5 py-1 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg transition">
+                      📄 รายละเอียด & ประวัติ
+                    </button>
+                  </div>
+                </div>
 
-                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                      <div>👤 ผู้ขอ: <strong class="text-slate-800">${escapeHtml(req.name)}</strong></div>
-                      <div>💼 ตำแหน่ง: <span class="text-slate-700">${escapeHtml(req.position)}</span></div>
-                      <div>📍 พื้นที่รับผิดชอบ: <span class="text-slate-700">${escapeHtml(req.responsible_area)}</span></div>
-                      ${req.work_area_label ? `<div>🏭 พื้นที่การทำงาน: <strong class="text-amber-800">${escapeHtml(req.work_area_label)}</strong></div>` : ''}
+                <!-- Job Context Summary -->
+                <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 space-y-2">
+                  <div class="flex flex-col md:flex-row md:items-center justify-between gap-2">
+                    <div class="text-sm md:text-base font-bold text-slate-800">
+                      ${escapeHtml(req.target_machine_tag)} — <span class="font-normal text-slate-600">${escapeHtml(req.work_description)}</span>
                     </div>
-
-                    <div class="flex flex-wrap items-center gap-2 pt-1 text-xs">
-                      <span class="font-mono font-bold bg-amber-50 text-amber-900 border border-amber-200 px-2 py-0.5 rounded">
-                        🔐 ${escapeHtml(req.lototo_code)} (${escapeHtml(req.equipment_name)})
-                      </span>
-                      ${energies.map(e => `
-                        <span class="bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-[11px]">
-                          ⚡ ${escapeHtml(e)}
+                    <div class="flex items-center gap-2 flex-wrap text-xs">
+                      ${req.work_area_label ? `
+                        <span class="px-2.5 py-0.5 rounded-lg bg-amber-50 text-amber-900 border border-amber-200 font-semibold">
+                          🏭 ${escapeHtml(req.work_area_label)}
                         </span>
-                      `).join('')}
-                    </div>
-
-                    <div class="flex flex-wrap items-center gap-3 pt-1 text-xs text-slate-500">
-                      <div>⏱️ ระยะเวลา: <strong class="text-slate-700">${dur.resultTh ? escapeHtml(dur.resultTh.formattedDuration) : escapeHtml(req.estimated_duration_hours) + ' ชม.'}</strong></div>
-                      <div>🛡️ Risk Score: <strong class="text-slate-700">${req.risk_score || 0}/100 (${escapeHtml(req.risk_level || 'LOW')})</strong></div>
+                      ` : ''}
                       ${dur.resultTh && dur.calculation.isOverdue && req.approval_status === 'APPROVED' ? `
-                        <span class="px-2 py-0.5 rounded text-[11px] font-bold ${dur.resultTh.overdueBadgeColor}">
-                          ${escapeHtml(dur.resultTh.isOverdueTh)}
+                        <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${dur.resultTh.overdueBadgeColor}">
+                          ⚠️ ${escapeHtml(dur.resultTh.isOverdueTh)}
                         </span>
                       ` : ''}
                     </div>
+                  </div>
 
-                    ${req.approver_name ? `
-                      <div class="text-xs bg-emerald-50 text-emerald-900 p-2.5 rounded-xl border border-emerald-200 mt-2">
-                        ผู้อนุญาต: <strong>${escapeHtml(req.approver_name)}</strong>${req.approved_at ? ` | อนุมัติเมื่อ: ${new Date(req.approved_at).toLocaleString('th-TH')}` : ''}
-                        ${req.approver_comment ? `<div class="text-emerald-700 mt-0.5">ความเห็น: "${escapeHtml(req.approver_comment)}"</div>` : ''}
-                      </div>
-                    ` : ''}
+                  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                    <div>👤 ผู้ขอยืมกุญแจ: <strong class="text-slate-800">${escapeHtml(req.name)}</strong> (${escapeHtml(req.position)})</div>
+                    <div>📍 พื้นที่รับผิดชอบ: <span>${escapeHtml(req.responsible_area)}</span></div>
+                    <div>⏱️ ระยะเวลา: <strong class="text-slate-700">${dur.resultTh ? escapeHtml(dur.resultTh.formattedDuration) : escapeHtml(req.estimated_duration_hours) + ' ชม.'}</strong></div>
+                    <div>🛡️ Risk: <strong class="text-slate-700">${req.risk_score || 0}/100 (${escapeHtml(req.risk_level || 'LOW')})</strong></div>
+                    <div class="flex items-center gap-1 flex-wrap">
+                      ${energies.map(e => `<span class="bg-white border border-slate-200 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-medium">⚡ ${escapeHtml(e)}</span>`).join('')}
+                    </div>
+                  </div>
+                </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
-                      <div class="p-2 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
-                        <div class="text-[11px]">
-                          <div class="font-semibold text-slate-600">✍️ ลายมือชื่อผู้ขอยืม</div>
-                          <div class="text-slate-800 font-bold">${escapeHtml(req.name)}</div>
-                          ${req.borrower_signed_at ? `<div class="text-[10px] text-slate-400">${new Date(req.borrower_signed_at).toLocaleString('th-TH')}</div>` : ''}
+                <!-- 2-Column Key Borrow & Return Checklist Body -->
+                <div class="p-4 md:p-5 grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <!-- STAGE 1: BORROW KEY CHECKLIST -->
+                  <div class="rounded-2xl border ${req.approval_status === 'PENDING' ? 'border-amber-300 bg-amber-50/20' : req.approval_status === 'REJECTED' ? 'border-rose-200 bg-rose-50/20' : 'border-emerald-200 bg-emerald-50/20'} p-4 flex flex-col justify-between gap-3">
+                    <div class="space-y-3">
+                      <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/80">
+                        <div class="flex items-center gap-2">
+                          <span class="w-6 h-6 rounded-full ${req.approval_status === 'PENDING' ? 'bg-amber-500 text-slate-950' : req.approval_status === 'REJECTED' ? 'bg-rose-500 text-white' : 'bg-emerald-600 text-white'} text-xs font-extrabold flex items-center justify-center shrink-0">1</span>
+                          <div>
+                            <h3 class="font-bold text-slate-800 text-xs md:text-sm">🔑 เช็คลิสต์การยืมกุญแจไปล็อก</h3>
+                            <div class="text-[11px] text-slate-500">ตรวจสอบก่อนอนุมัติและจ่ายแม่กุญแจ/ลูกกุญแจ</div>
+                          </div>
                         </div>
-                        ${req.borrower_signature ? `
-                          <img src="${escapeHtml(req.borrower_signature)}" onclick="App.showSignatureModalByReqId('${escapeHtml(req.id)}', 'borrower')" class="h-10 w-24 object-contain bg-white rounded-lg border border-slate-200 p-0.5 cursor-pointer hover:border-amber-400" title="คลิกเพื่อขยายลายเซ็น">
-                        ` : `<span class="text-[10px] text-slate-400 italic">ไม่มีลายเซ็น</span>`}
+
+                        ${req.approval_status === 'PENDING' ? `
+                          <div class="flex items-center gap-1.5 shrink-0">
+                            <span id="cardChkProg_BORROW_${safeId}" class="${borrowProg.isComplete ? 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200' : 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200'}">
+                              ${borrowProg.isComplete ? `✓ ตรวจครบ ${borrowProg.checkedCount}/${borrowProg.totalCount}` : `ตรวจแล้ว ${borrowProg.checkedCount}/${borrowProg.totalCount}`}
+                            </span>
+                            <button type="button" id="cardChkAll_BORROW_${safeId}" onclick="App.toggleAllChecklistItems('${escapeHtml(req.id)}', 'BORROW')" class="text-[11px] font-bold text-amber-700 hover:text-amber-900 bg-white border border-amber-200 px-2 py-0.5 rounded-lg transition">
+                              ${borrowProg.isComplete ? 'ล้างทั้งหมด' : '✓ ติ๊กผ่านทั้งหมด'}
+                            </button>
+                          </div>
+                        ` : req.approval_status === 'REJECTED' ? `
+                          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 shrink-0">✕ ไม่อนุมัติ</span>
+                        ` : `
+                          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">✓ อนุมัติจ่ายกุญแจแล้ว</span>
+                        `}
                       </div>
 
-                      <div class="p-2 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
-                        <div class="text-[11px]">
-                          <div class="font-semibold text-slate-600">✍️ ลายมือชื่อผู้อนุญาต</div>
-                          <div class="text-slate-800 font-bold">${escapeHtml(req.approver_name || 'รอหัวหน้างาน/เจ้าของพื้นที่ลงนาม')}</div>
-                          ${req.lender_signed_at ? `<div class="text-[10px] text-slate-400">${new Date(req.lender_signed_at).toLocaleString('th-TH')}</div>` : ''}
+                      ${req.approval_status === 'PENDING' ? `
+                        <div class="space-y-1.5">
+                          ${BORROW_KEY_CHECKLIST.map((item, idx) => {
+                            const checked = Boolean(borrowDraft[item.id]);
+                            return `
+                              <label id="cardChkRow_BORROW_${safeId}_${item.id}" class="flex items-start gap-2.5 p-2.5 rounded-xl border ${checked ? 'bg-emerald-50/80 border-emerald-200' : 'bg-white border-slate-200'} hover:border-amber-300 cursor-pointer transition text-xs">
+                                <input
+                                  type="checkbox"
+                                  id="cardChk_BORROW_${safeId}_${item.id}"
+                                  ${checked ? 'checked' : ''}
+                                  onchange="App.toggleChecklistItem('${escapeHtml(req.id)}', 'BORROW', '${item.id}', this.checked)"
+                                  class="w-4 h-4 mt-0.5 rounded text-emerald-600 focus:ring-emerald-500 shrink-0"
+                                >
+                                <span class="text-slate-700 leading-snug"><strong class="text-slate-500 mr-1">${idx + 1}.</strong>${escapeHtml(item.label)}</span>
+                              </label>
+                            `;
+                          }).join('')}
                         </div>
-                        ${req.lender_signature ? `
-                          <img src="${escapeHtml(req.lender_signature)}" onclick="App.showSignatureModalByReqId('${escapeHtml(req.id)}', 'lender')" class="h-10 w-24 object-contain bg-white rounded-lg border border-slate-200 p-0.5 cursor-pointer hover:border-emerald-400" title="คลิกเพื่อขยายลายเซ็น">
-                        ` : `<span class="text-[10px] text-slate-400 italic">${req.approval_status === 'PENDING' ? 'รอลงนาม' : 'ไม่มีลายเซ็น'}</span>`}
+                      ` : req.approval_status === 'REJECTED' ? `
+                        ${Array.isArray(req.borrow_checklist) && req.borrow_checklist.length > 0
+                          ? this.renderCompletedChecklistRows(req.borrow_checklist, BORROW_KEY_CHECKLIST)
+                          : `<div class="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3">คำขอนี้ถูกปฏิเสธและคืนอุปกรณ์กลับสถานะพร้อมใช้งานแล้ว</div>`
+                        }
+                      ` : `
+                        ${this.renderCompletedChecklistRows(req.borrow_checklist, BORROW_KEY_CHECKLIST, 'อนุมัติยืมกุญแจแล้ว')}
+                      `}
+                    </div>
+
+                    <!-- Stage 1 Footer: Signatures / Approve & Reject Buttons -->
+                    <div class="pt-3 border-t border-slate-200/80 space-y-2.5">
+                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div class="p-2 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-2">
+                          <div class="text-[11px] min-w-0">
+                            <div class="text-slate-500 font-semibold">✍️ ผู้ขอยืมกุญแจ</div>
+                            <div class="text-slate-800 font-bold truncate">${escapeHtml(req.name)}</div>
+                          </div>
+                          ${req.borrower_signature ? `
+                            <img src="${escapeHtml(req.borrower_signature)}" onclick="App.showSignatureModalByReqId('${escapeHtml(req.id)}', 'borrower')" class="h-8 w-16 object-contain bg-slate-50 rounded border border-slate-200 p-0.5 cursor-pointer hover:border-amber-400 shrink-0" title="คลิกเพื่อขยายลายเซ็น">
+                          ` : `<span class="text-[10px] text-slate-400 italic">ไม่มีลายเซ็น</span>`}
+                        </div>
+
+                        <div class="p-2 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-2">
+                          <div class="text-[11px] min-w-0">
+                            <div class="text-slate-500 font-semibold">✍️ ผู้อนุมัติจ่ายกุญแจ</div>
+                            <div class="text-slate-800 font-bold truncate">${escapeHtml(req.approver_name || 'รอลงนาม')}</div>
+                            ${req.approved_at ? `<div class="text-[10px] text-slate-400">${new Date(req.approved_at).toLocaleString('th-TH')}</div>` : ''}
+                          </div>
+                          ${req.lender_signature ? `
+                            <img src="${escapeHtml(req.lender_signature)}" onclick="App.showSignatureModalByReqId('${escapeHtml(req.id)}', 'lender')" class="h-8 w-16 object-contain bg-slate-50 rounded border border-slate-200 p-0.5 cursor-pointer hover:border-emerald-400 shrink-0" title="คลิกเพื่อขยายลายเซ็น">
+                          ` : `<span class="text-[10px] text-slate-400 italic">${req.approval_status === 'PENDING' ? 'รอลงนาม' : '-'}</span>`}
+                        </div>
                       </div>
+
+                      ${req.approver_comment ? `
+                        <div class="text-[11px] px-2.5 py-1.5 rounded-lg ${req.approval_status === 'REJECTED' ? 'bg-rose-50 text-rose-800 border border-rose-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'}">
+                          หมายเหตุ: "${escapeHtml(req.approver_comment)}"
+                        </div>
+                      ` : ''}
+
+                      ${req.approval_status === 'PENDING' ? `
+                        <div class="flex items-center gap-2 pt-1">
+                          <button type="button" onclick="App.openApprovalActionModal('${escapeHtml(req.id)}', 'APPROVE')" class="flex-1 px-3.5 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl shadow transition flex items-center justify-center gap-1.5">
+                            <span>✓ ยืนยันเช็คลิสต์และอนุมัติยืมกุญแจ</span>
+                            <span id="cardChkBtnCount_BORROW_${safeId}" class="font-mono text-[11px] opacity-90">(${borrowProg.checkedCount}/${borrowProg.totalCount})</span>
+                          </button>
+                          <button type="button" onclick="App.openApprovalActionModal('${escapeHtml(req.id)}', 'REJECT')" class="px-3.5 py-2.5 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition shrink-0">
+                            ✕ ไม่อนุมัติ
+                          </button>
+                        </div>
+                      ` : ''}
                     </div>
                   </div>
 
-                  <div class="flex flex-col sm:items-end justify-between gap-3 md:min-w-[200px]">
-                    ${req.isolation_photo_url ? `
-                      <button onclick="App.showPhotoModalByReqId('${escapeHtml(req.id)}')" class="group flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-blue-400 bg-slate-50 transition text-left">
-                        <img src="${escapeHtml(req.isolation_photo_url)}" onerror="this.style.display='none'" class="w-12 h-12 object-cover rounded-lg border border-slate-200">
-                        <div class="text-xs">
-                          <div class="font-bold text-slate-700 group-hover:text-blue-600">ดูรูปจุดตัดแยก</div>
-                          <div class="text-[10px] text-blue-500 font-mono">Azure Blob Storage</div>
+                  <!-- STAGE 2: RETURN KEY CHECKLIST -->
+                  <div class="rounded-2xl border ${req.approval_status === 'APPROVED' ? 'border-sky-300 bg-sky-50/20' : req.approval_status === 'RETURNED' ? 'border-sky-200 bg-sky-50/15' : 'border-slate-200 bg-slate-50/50'} p-4 flex flex-col justify-between gap-3">
+                    <div class="space-y-3">
+                      <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/80">
+                        <div class="flex items-center gap-2">
+                          <span class="w-6 h-6 rounded-full ${req.approval_status === 'APPROVED' ? 'bg-sky-600 text-white' : req.approval_status === 'RETURNED' ? 'bg-emerald-600 text-white' : 'bg-slate-300 text-slate-600'} text-xs font-extrabold flex items-center justify-center shrink-0">2</span>
+                          <div>
+                            <h3 class="font-bold text-slate-800 text-xs md:text-sm">🔄 เช็คลิสต์การปลดล็อกและคืนกุญแจ</h3>
+                            <div class="text-[11px] text-slate-500">ตรวจสอบหลังเสร็จงานก่อนปลดล็อกและตรวจรับคืนกุญแจ</div>
+                          </div>
                         </div>
-                      </button>
-                    ` : `
-                      <div class="text-xs text-slate-400 italic">ไม่มีรูปภาพแนบ</div>
-                    `}
 
-                    <div class="flex items-center gap-2 mt-2 w-full sm:w-auto">
-                      ${req.approval_status === 'PENDING' ? `
-                        <button onclick="App.openApprovalActionModal('${escapeHtml(req.id)}', 'APPROVE')" class="flex-1 sm:flex-initial px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl shadow transition">
-                          ✓ อนุมัติ
-                        </button>
-                        <button onclick="App.openApprovalActionModal('${escapeHtml(req.id)}', 'REJECT')" class="flex-1 sm:flex-initial px-3 py-2 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition">
-                          ✕ ไม่อนุมัติ
-                        </button>
+                        ${req.approval_status === 'APPROVED' ? `
+                          <div class="flex items-center gap-1.5 shrink-0">
+                            <span id="cardChkProg_RETURN_${safeId}" class="${returnProg.isComplete ? 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200' : 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200'}">
+                              ${returnProg.isComplete ? `✓ ตรวจครบ ${returnProg.checkedCount}/${returnProg.totalCount}` : `ตรวจแล้ว ${returnProg.checkedCount}/${returnProg.totalCount}`}
+                            </span>
+                            <button type="button" id="cardChkAll_RETURN_${safeId}" onclick="App.toggleAllChecklistItems('${escapeHtml(req.id)}', 'RETURN')" class="text-[11px] font-bold text-sky-700 hover:text-sky-900 bg-white border border-sky-200 px-2 py-0.5 rounded-lg transition">
+                              ${returnProg.isComplete ? 'ล้างทั้งหมด' : '✓ ติ๊กผ่านทั้งหมด'}
+                            </button>
+                          </div>
+                        ` : req.approval_status === 'RETURNED' ? `
+                          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 border border-sky-200 shrink-0">✓ รับคืนกุญแจแล้ว</span>
+                        ` : req.approval_status === 'REJECTED' ? `
+                          <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 shrink-0">ไม่ได้เบิกจ่าย</span>
+                        ` : `
+                          <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 shrink-0">🔒 รออนุมัติยืมก่อน</span>
+                        `}
+                      </div>
+
+                      ${req.approval_status === 'APPROVED' ? `
+                        <div class="space-y-1.5">
+                          ${RETURN_KEY_CHECKLIST.map((item, idx) => {
+                            const checked = Boolean(returnDraft[item.id]);
+                            return `
+                              <label id="cardChkRow_RETURN_${safeId}_${item.id}" class="flex items-start gap-2.5 p-2.5 rounded-xl border ${checked ? 'bg-emerald-50/80 border-emerald-200' : 'bg-white border-slate-200'} hover:border-sky-300 cursor-pointer transition text-xs">
+                                <input
+                                  type="checkbox"
+                                  id="cardChk_RETURN_${safeId}_${item.id}"
+                                  ${checked ? 'checked' : ''}
+                                  onchange="App.toggleChecklistItem('${escapeHtml(req.id)}', 'RETURN', '${item.id}', this.checked)"
+                                  class="w-4 h-4 mt-0.5 rounded text-sky-600 focus:ring-sky-500 shrink-0"
+                                >
+                                <span class="text-slate-700 leading-snug"><strong class="text-slate-500 mr-1">${idx + 1}.</strong>${escapeHtml(item.label)}</span>
+                              </label>
+                            `;
+                          }).join('')}
+                        </div>
+                      ` : req.approval_status === 'RETURNED' ? `
+                        ${this.renderCompletedChecklistRows(req.return_checklist, RETURN_KEY_CHECKLIST, 'ตรวจรับคืนกุญแจเรียบร้อยแล้ว')}
+                      ` : `
+                        <div class="space-y-1.5 opacity-60 select-none">
+                          ${RETURN_KEY_CHECKLIST.map((item, idx) => `
+                            <div class="flex items-start gap-2 p-2 rounded-xl border border-dashed border-slate-200 bg-white/70 text-xs text-slate-400">
+                              <span class="w-4 h-4 rounded border border-slate-300 shrink-0 mt-0.5"></span>
+                              <span class="leading-snug">${idx + 1}. ${escapeHtml(item.label)}</span>
+                            </div>
+                          `).join('')}
+                        </div>
+                      `}
+                    </div>
+
+                    <!-- Stage 2 Footer: Return Receiver Signature / Return Action Button -->
+                    <div class="pt-3 border-t border-slate-200/80 space-y-2.5">
+                      ${req.approval_status === 'RETURNED' ? `
+                        <div class="p-2.5 rounded-xl border border-sky-200 bg-white flex items-center justify-between gap-2">
+                          <div class="text-[11px] min-w-0">
+                            <div class="text-sky-700 font-semibold">🔄 ผู้ตรวจรับคืนกุญแจ</div>
+                            <div class="text-slate-800 font-bold truncate">${escapeHtml(req.return_receiver_name || '-')}</div>
+                            ${req.actual_return_time ? `<div class="text-[10px] text-slate-400">คืนเมื่อ: ${new Date(req.actual_return_time).toLocaleString('th-TH')}</div>` : ''}
+                          </div>
+                          ${req.return_signature ? `
+                            <img src="${escapeHtml(req.return_signature)}" onclick="App.showSignatureModalByReqId('${escapeHtml(req.id)}', 'return')" class="h-8 w-16 object-contain bg-slate-50 rounded border border-slate-200 p-0.5 cursor-pointer hover:border-sky-400 shrink-0" title="คลิกเพื่อขยายลายเซ็น">
+                          ` : `<span class="text-[10px] text-slate-400 italic">ไม่มีลายเซ็น</span>`}
+                        </div>
                       ` : req.approval_status === 'APPROVED' ? `
-                        <button onclick="App.openApprovalActionModal('${escapeHtml(req.id)}', 'RETURN')" class="w-full sm:w-auto px-4 py-2 text-xs font-bold text-white bg-sky-600 hover:bg-sky-500 rounded-xl shadow transition flex items-center justify-center gap-1.5">
-                          <span>🔄</span> ตรวจรับคืน / ปลดล็อก
+                        <div class="text-[11px] text-slate-500 flex items-center justify-between">
+                          <span>กำหนดคืนคาดการณ์:</span>
+                          <strong class="text-slate-700">${new Date(req.expected_end_time).toLocaleString('th-TH')}</strong>
+                        </div>
+                        <button type="button" onclick="App.openApprovalActionModal('${escapeHtml(req.id)}', 'RETURN')" class="w-full px-4 py-2.5 text-xs font-bold text-white bg-sky-600 hover:bg-sky-500 rounded-xl shadow transition flex items-center justify-center gap-1.5">
+                          <span>🔄 ยืนยันเช็คลิสต์และรับคืนกุญแจ</span>
+                          <span id="cardChkBtnCount_RETURN_${safeId}" class="font-mono text-[11px] opacity-90">(${returnProg.checkedCount}/${returnProg.totalCount})</span>
                         </button>
                       ` : `
-                        <button onclick="App.showRequestDetailModal('${escapeHtml(req.id)}')" class="px-3 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition">
-                          ดูประวัติ & รายละเอียด
-                        </button>
+                        <div class="text-[11px] text-slate-400 text-center py-1">
+                          ${req.approval_status === 'PENDING' ? 'เช็คลิสต์การคืนกุญแจจะเปิดให้ตรวจเช็คหลังอนุมัติยืมกุญแจแล้ว' : 'ไม่มีรายการรับคืนสำหรับคำขอที่ปฏิเสธ'}
+                        </div>
                       `}
                     </div>
                   </div>
@@ -2458,15 +2853,44 @@ const App = {
     const req = this.requests.find(r => r.id === requestId);
     if (!req) return;
 
+    document.getElementById('actionModal')?.remove();
     const modalBackdrop = document.createElement('div');
     modalBackdrop.className = 'fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop';
     modalBackdrop.id = 'actionModal';
 
     const actionTextTh = {
-      'APPROVE': { title: 'อนุมัติการขอใช้งาน LOTOTO', btn: 'ยืนยันการอนุมัติ', color: 'bg-emerald-600 hover:bg-emerald-500 text-white', signLabel: '✍️ ลายมือชื่อผู้อนุญาต *' },
-      'REJECT': { title: 'ปฏิเสธ / ส่งกลับคำขอ', btn: 'ยืนยันการปฏิเสธ', color: 'bg-rose-600 hover:bg-rose-500 text-white', signLabel: '✍️ ลายมือชื่อผู้อนุญาต (ไม่บังคับ)' },
-      'RETURN': { title: 'ยืนยันการตรวจรับคืนและปลดล็อก', btn: 'ยืนยันปลดล็อกและคืนอุปกรณ์', color: 'bg-sky-600 hover:bg-sky-500 text-white', signLabel: '✍️ ลายมือชื่อผู้ตรวจรับคืน *' }
+      'APPROVE': {
+        title: '🔑 ยืนยันเช็คลิสต์และอนุมัติการยืมกุญแจ LOTOTO',
+        btn: '✓ ยืนยันอนุมัติจ่ายกุญแจ',
+        color: 'bg-emerald-600 hover:bg-emerald-500 text-white',
+        signLabel: '✍️ ลายมือชื่อผู้อนุมัติจ่ายกุญแจ *',
+        phase: 'BORROW',
+        checklistTitle: 'เช็คลิสต์ก่อนอนุมัติยืมกุญแจนำไปล็อก (ต้องติ๊กครบทุกรายการ)'
+      },
+      'REJECT': {
+        title: '❌ ปฏิเสธ / ส่งกลับคำขอยืมกุญแจ LOTOTO',
+        btn: 'ยืนยันการปฏิเสธ',
+        color: 'bg-rose-600 hover:bg-rose-500 text-white',
+        signLabel: '✍️ ลายมือชื่อผู้อนุญาต (ไม่บังคับ)',
+        phase: 'BORROW',
+        checklistTitle: null
+      },
+      'RETURN': {
+        title: '🔄 ยืนยันเช็คลิสต์การปลดล็อกและรับคืนกุญแจ LOTOTO',
+        btn: '🔄 ยืนยันรับคืนกุญแจและปลดล็อก',
+        color: 'bg-sky-600 hover:bg-sky-500 text-white',
+        signLabel: '✍️ ลายมือชื่อผู้ตรวจรับคืนกุญแจ *',
+        phase: 'RETURN',
+        checklistTitle: 'เช็คลิสต์ก่อนปลดล็อกและตรวจรับคืนกุญแจ (ต้องติ๊กครบทุกรายการ)'
+      }
     }[action];
+
+    const needsChecklist = action === 'APPROVE' || action === 'RETURN';
+    const phase = actionTextTh.phase;
+    const safeId = groupToSlug(req.id);
+    const template = this.getChecklistTemplate(phase);
+    const draft = this.getChecklistDraft(req.id, phase);
+    const prog = this.getChecklistProgress(req.id, phase);
 
     modalBackdrop.innerHTML = `
       <div class="bg-white rounded-2xl p-6 max-w-2xl w-full shadow-2xl modal-content-animated space-y-4 max-h-[92vh] overflow-y-auto">
@@ -2475,19 +2899,53 @@ const App = {
           <button onclick="document.getElementById('actionModal').remove()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
         </div>
 
-        <div class="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1">
+        <div class="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           <div>เลขที่คำขอ: <strong class="font-mono text-slate-800">${escapeHtml(req.request_number)}</strong></div>
+          <div>รหัสกุญแจ LOTOTO: <strong class="font-mono text-amber-800">${escapeHtml(req.lototo_code)}</strong> (${escapeHtml(req.equipment_name)})</div>
           <div>ผู้ขอยืม: <strong>${escapeHtml(req.name)}</strong> (${escapeHtml(req.position)})</div>
-          <div>อุปกรณ์: <strong>${escapeHtml(req.lototo_code)}</strong> - ${escapeHtml(req.equipment_name)}</div>
           <div>เครื่องจักร: <strong>${escapeHtml(req.target_machine_tag)}</strong></div>
-          ${req.work_area_label ? `<div>พื้นที่การทำงาน: <strong class="text-amber-800">${escapeHtml(req.work_area_label)}</strong></div>` : ''}
+          ${req.work_area_label ? `<div class="sm:col-span-2">พื้นที่การทำงาน: <strong class="text-amber-800">${escapeHtml(req.work_area_label)}</strong></div>` : ''}
         </div>
+
+        ${needsChecklist ? `
+          <div class="p-3.5 rounded-xl border ${action === 'APPROVE' ? 'border-amber-200 bg-amber-50/30' : 'border-sky-200 bg-sky-50/30'} space-y-2.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="text-xs font-bold text-slate-800">📋 ${actionTextTh.checklistTitle} <span class="text-red-500">*</span></div>
+              <div class="flex items-center gap-1.5">
+                <span id="modalChkProg_${phase}_${safeId}" class="${prog.isComplete ? 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200' : 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200'}">
+                  ${prog.isComplete ? `✓ ตรวจครบ ${prog.checkedCount}/${prog.totalCount} รายการ` : `ตรวจเช็คแล้ว ${prog.checkedCount}/${prog.totalCount} รายการ`}
+                </span>
+                <button type="button" id="modalChkAll_${phase}_${safeId}" onclick="App.toggleAllChecklistItems('${escapeHtml(req.id)}', '${phase}')" class="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 transition">
+                  ${prog.isComplete ? 'ล้างทั้งหมด' : '✓ ติ๊กผ่านทั้งหมด'}
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              ${template.map((item, idx) => {
+                const checked = Boolean(draft[item.id]);
+                return `
+                  <label id="modalChkRow_${phase}_${safeId}_${item.id}" class="flex items-start gap-2.5 p-2.5 rounded-xl border ${checked ? 'bg-emerald-50/80 border-emerald-200' : 'bg-white border-slate-200'} cursor-pointer transition text-xs">
+                    <input
+                      type="checkbox"
+                      id="modalChk_${phase}_${safeId}_${item.id}"
+                      ${checked ? 'checked' : ''}
+                      onchange="App.toggleChecklistItem('${escapeHtml(req.id)}', '${phase}', '${item.id}', this.checked)"
+                      class="w-4 h-4 mt-0.5 rounded text-emerald-600 focus:ring-emerald-500 shrink-0"
+                    >
+                    <span class="text-slate-700 leading-snug"><strong class="text-slate-500 mr-1">${idx + 1}.</strong>${escapeHtml(item.label)}</span>
+                  </label>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
 
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1">
-            ${action === 'REJECT' ? 'ระบุเหตุผลในการปฏิเสธ *' : 'ข้อคิดเห็น / คำสั่งความปลอดภัย (Safety Remark)'}
+            ${action === 'REJECT' ? 'ระบุเหตุผลในการปฏิเสธ *' : 'ข้อคิดเห็น / หมายเหตุการยืม–คืนกุญแจ (ไม่บังคับ)'}
           </label>
-          <textarea id="modalCommentInput" rows="2" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" placeholder="${action === 'APPROVE' ? 'เช่น ตรวจสอบจุดตัดแยก MCC เรียบร้อย แขวนป้าย Tag แล้ว อนุญาตปฏิบัติงาน' : 'ระบุข้อคิดเห็น...'}"></textarea>
+          <textarea id="modalCommentInput" rows="2" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" placeholder="${action === 'APPROVE' ? 'เช่น ตรวจสอบแม่กุญแจและจุดตัดแยกเรียบร้อย จ่ายกุญแจให้ผู้ขอยืมแล้ว' : action === 'RETURN' ? 'เช่น ตรวจรับแม่กุญแจและลูกกุญแจครบถ้วน ปลดล็อกและทดสอบระบบปลอดภัยแล้ว' : 'ระบุเหตุผลที่ไม่อนุมัติ...'}"></textarea>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -2540,10 +2998,32 @@ const App = {
     const commentInput = document.getElementById('modalCommentInput');
     const comment = commentInput ? commentInput.value.trim() : '';
 
-    if (action === 'REJECT' && !comment) {
-      this.showToast('กรุณาระบุเหตุผลในการปฏิเสธคำขอ', 'info');
-      return;
+    const phase = action === 'RETURN' ? 'RETURN' : 'BORROW';
+    let checklistPayload = null;
+
+    if (action === 'APPROVE' || action === 'RETURN') {
+      const prog = this.getChecklistProgress(requestId, phase);
+      if (!prog.isComplete) {
+        this.showToast(
+          action === 'APPROVE'
+            ? `กรุณาติ๊กเช็คลิสต์การยืมกุญแจให้ครบทั้ง ${prog.totalCount} รายการก่อนอนุมัติ (${prog.checkedCount}/${prog.totalCount})`
+            : `กรุณาติ๊กเช็คลิสต์การคืนกุญแจให้ครบทั้ง ${prog.totalCount} รายการก่อนรับคืน (${prog.checkedCount}/${prog.totalCount})`,
+          'info'
+        );
+        return;
+      }
+      checklistPayload = this.buildChecklistPayload(requestId, phase);
+    } else if (action === 'REJECT') {
+      if (!comment) {
+        this.showToast('กรุณาระบุเหตุผลในการปฏิเสธคำขอ', 'info');
+        return;
+      }
+      const borrowProg = this.getChecklistProgress(requestId, 'BORROW');
+      if (borrowProg.checkedCount > 0) {
+        checklistPayload = this.buildChecklistPayload(requestId, 'BORROW');
+      }
     }
+
     if ((action === 'APPROVE' || action === 'RETURN') && !SignaturePadManager.hasSignature('lenderSignatureCanvas')) {
       this.showToast('กรุณาลงลายมือชื่อก่อนยืนยัน', 'info');
       return;
@@ -2554,9 +3034,12 @@ const App = {
     if (actionBtn) actionBtn.disabled = true;
 
     try {
-      const res = await window.ApiClient.executeRequestAction(requestId, action, comment, signatureData);
+      const res = await window.ApiClient.executeRequestAction(requestId, action, comment, signatureData, checklistPayload);
       if (res.success) {
         document.getElementById('actionModal')?.remove();
+        if (this.checklistDrafts[requestId]) {
+          delete this.checklistDrafts[requestId][phase];
+        }
         this.showToast(res.message, 'success');
         await this.refreshData();
         this.renderApprovalsPage(document.getElementById('mainContent'));
@@ -2571,10 +3054,19 @@ const App = {
   showSignatureModalByReqId(reqId, kind) {
     const req = this.requests.find(r => r.id === reqId);
     if (!req) return;
-    const isBorrower = kind === 'borrower';
-    const imgSrc = isBorrower ? req.borrower_signature : req.lender_signature;
-    const title = isBorrower ? 'ลายมือชื่อผู้ขอยืม' : 'ลายมือชื่อผู้อนุญาต (หัวหน้างาน / เจ้าของพื้นที่)';
-    const signerName = isBorrower ? req.name : (req.approver_name || '-');
+    let imgSrc = req.lender_signature;
+    let title = 'ลายมือชื่อผู้อนุมัติจ่ายกุญแจ (หัวหน้างาน / เจ้าของพื้นที่)';
+    let signerName = req.approver_name || '-';
+
+    if (kind === 'borrower') {
+      imgSrc = req.borrower_signature;
+      title = 'ลายมือชื่อผู้ขอยืมกุญแจ';
+      signerName = req.name;
+    } else if (kind === 'return') {
+      imgSrc = req.return_signature;
+      title = 'ลายมือชื่อผู้ตรวจรับคืนกุญแจ';
+      signerName = req.return_receiver_name || '-';
+    }
     if (!imgSrc) return;
 
     const modal = document.createElement('div');
@@ -2696,6 +3188,22 @@ const App = {
             <div class="border border-slate-200 rounded-xl p-3 bg-slate-50">
               <div class="font-bold text-slate-800 mb-2">รูปถ่ายจุดตัดแยกพลังงาน</div>
               <img src="${escapeHtml(req.isolation_photo_url)}" onerror="this.outerHTML='<div class=\\'text-xs text-slate-400 text-center py-4\\'>ไม่สามารถโหลดรูปภาพได้</div>'" class="max-h-48 rounded-lg mx-auto object-cover">
+            </div>
+          ` : ''}
+
+          ${(req.approval_status === 'APPROVED' || req.approval_status === 'RETURNED' || (Array.isArray(req.borrow_checklist) && req.borrow_checklist.length > 0)) ? `
+            <div class="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-3">
+              <div class="font-bold text-sm text-slate-800">📋 รายการเช็คลิสต์การยืมและคืนกุญแจ</div>
+              <div class="space-y-1.5">
+                <div class="text-[11px] font-bold text-emerald-800">🔑 เช็คลิสต์การยืมกุญแจไปล็อก</div>
+                ${this.renderCompletedChecklistRows(req.borrow_checklist, BORROW_KEY_CHECKLIST, 'อนุมัติยืมกุญแจแล้ว')}
+              </div>
+              ${req.approval_status === 'RETURNED' ? `
+                <div class="space-y-1.5 pt-2 border-t border-slate-200">
+                  <div class="text-[11px] font-bold text-sky-800">🔄 เช็คลิสต์การปลดล็อกและคืนกุญแจ</div>
+                  ${this.renderCompletedChecklistRows(req.return_checklist, RETURN_KEY_CHECKLIST, 'ตรวจรับคืนกุญแจเรียบร้อยแล้ว')}
+                </div>
+              ` : ''}
             </div>
           ` : ''}
 

@@ -25,6 +25,17 @@ function parseEnergyTypes(rawValue) {
     .filter(Boolean);
 }
 
+function parseChecklist(rawValue) {
+  if (Array.isArray(rawValue)) return rawValue;
+  if (!rawValue) return null;
+  try {
+    const parsed = JSON.parse(String(rawValue));
+    return Array.isArray(parsed) ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 function mapUserRow(row, includePasswordHash = false) {
   if (!row) return null;
   const user = {
@@ -105,6 +116,8 @@ function mapRequestRow(row) {
     return_receiver_id: row.return_receiver_id || null,
     return_receiver_name: row.return_receiver_name || null,
     actual_return_time: row.actual_return_time ? new Date(row.actual_return_time).toISOString() : null,
+    borrow_checklist: parseChecklist(row.borrow_checklist),
+    return_checklist: parseChecklist(row.return_checklist),
     created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
     updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null
   };
@@ -630,7 +643,9 @@ class DatabaseService {
     actorName,
     comment,
     lenderSignature,
-    returnSignature
+    returnSignature,
+    borrowChecklist,
+    returnChecklist
   }) {
     const pool = await this.getPool();
     const transaction = new sql.Transaction(pool);
@@ -662,6 +677,9 @@ class DatabaseService {
         throw err;
       }
 
+      const borrowChecklistJson = Array.isArray(borrowChecklist) ? JSON.stringify(borrowChecklist) : null;
+      const returnChecklistJson = Array.isArray(returnChecklist) ? JSON.stringify(returnChecklist) : null;
+
       if (act === 'APPROVE') {
         await new sql.Request(transaction)
           .input('id', sql.NVarChar(50), requestId)
@@ -669,6 +687,7 @@ class DatabaseService {
           .input('approver_name', sql.NVarChar(100), actorName)
           .input('approver_comment', sql.NVarChar(500), comment || null)
           .input('approval_signature_url', sql.NVarChar(sql.MAX), lenderSignature || null)
+          .input('borrow_checklist', sql.NVarChar(sql.MAX), borrowChecklistJson)
           .input('now', sql.DateTime2, now)
           .query(`
             UPDATE dbo.ApprovalRequests
@@ -677,6 +696,7 @@ class DatabaseService {
                 approver_name = @approver_name,
                 approver_comment = @approver_comment,
                 approval_signature_url = @approval_signature_url,
+                borrow_checklist = COALESCE(@borrow_checklist, borrow_checklist),
                 lender_signed_at = CASE WHEN @approval_signature_url IS NOT NULL THEN @now ELSE lender_signed_at END,
                 approved_at = @now,
                 updated_at = @now
@@ -699,6 +719,7 @@ class DatabaseService {
           .input('approver_name', sql.NVarChar(100), actorName)
           .input('approver_comment', sql.NVarChar(500), comment || null)
           .input('approval_signature_url', sql.NVarChar(sql.MAX), lenderSignature || null)
+          .input('borrow_checklist', sql.NVarChar(sql.MAX), borrowChecklistJson)
           .input('now', sql.DateTime2, now)
           .query(`
             UPDATE dbo.ApprovalRequests
@@ -707,6 +728,7 @@ class DatabaseService {
                 approver_name = @approver_name,
                 approver_comment = @approver_comment,
                 approval_signature_url = COALESCE(@approval_signature_url, approval_signature_url),
+                borrow_checklist = COALESCE(@borrow_checklist, borrow_checklist),
                 lender_signed_at = CASE WHEN @approval_signature_url IS NOT NULL THEN @now ELSE lender_signed_at END,
                 updated_at = @now
             WHERE id = @id
@@ -729,6 +751,7 @@ class DatabaseService {
           .input('return_signature_url', sql.NVarChar(sql.MAX), returnSignature || null)
           .input('return_receiver_id', sql.NVarChar(50), actorId)
           .input('return_receiver_name', sql.NVarChar(100), actorName)
+          .input('return_checklist', sql.NVarChar(sql.MAX), returnChecklistJson)
           .input('now', sql.DateTime2, now)
           .query(`
             UPDATE dbo.ApprovalRequests
@@ -736,6 +759,7 @@ class DatabaseService {
                 return_signature_url = @return_signature_url,
                 return_receiver_id = @return_receiver_id,
                 return_receiver_name = @return_receiver_name,
+                return_checklist = COALESCE(@return_checklist, return_checklist),
                 actual_return_time = @now,
                 updated_at = @now
             WHERE id = @id

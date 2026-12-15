@@ -94,6 +94,8 @@ BEGIN
         return_receiver_id NVARCHAR(50) NULL FOREIGN KEY REFERENCES dbo.Users(id),
         return_receiver_name NVARCHAR(100) NULL,
         actual_return_time DATETIME2 NULL,
+        borrow_checklist NVARCHAR(MAX) NULL,
+        return_checklist NVARCHAR(MAX) NULL,
         created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
         updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
     );
@@ -133,6 +135,16 @@ END;
 IF COL_LENGTH('dbo.ApprovalRequests', 'work_area_label') IS NULL
 BEGIN
     ALTER TABLE dbo.ApprovalRequests ADD work_area_label NVARCHAR(255) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'borrow_checklist') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD borrow_checklist NVARCHAR(MAX) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'return_checklist') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD return_checklist NVARCHAR(MAX) NULL;
 END;
 
 -- ------------------------------------------------------------------------------

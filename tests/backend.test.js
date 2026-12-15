@@ -193,7 +193,7 @@ class InMemorySqlDbDouble {
     return { ...record };
   }
 
-  async executeRequestActionWithTransaction({ requestId, action, actorId, actorName, comment, lenderSignature, returnSignature }) {
+  async executeRequestActionWithTransaction({ requestId, action, actorId, actorName, comment, lenderSignature, returnSignature, borrowChecklist, returnChecklist }) {
     const req = this.requests.find(r => r.id === requestId);
     if (!req) {
       const err = new Error('ไม่พบคำขอที่ระบุ');
@@ -223,6 +223,7 @@ class InMemorySqlDbDouble {
       req.lender_signature = lenderSignature;
       req.lender_signed_at = now;
       req.approved_at = now;
+      if (borrowChecklist) req.borrow_checklist = borrowChecklist;
       if (eq) {
         eq.equipment_status = 'LOCKED';
         eq.updated_at = now;
@@ -232,6 +233,7 @@ class InMemorySqlDbDouble {
       req.approver_id = actorId;
       req.approver_name = actorName;
       req.approver_comment = comment || null;
+      if (borrowChecklist) req.borrow_checklist = borrowChecklist;
       if (eq) {
         eq.equipment_status = 'AVAILABLE';
         eq.current_borrower_id = null;
@@ -244,6 +246,7 @@ class InMemorySqlDbDouble {
       req.return_receiver_id = actorId;
       req.return_receiver_name = actorName;
       req.actual_return_time = now;
+      if (returnChecklist) req.return_checklist = returnChecklist;
       if (eq) {
         eq.equipment_status = 'AVAILABLE';
         eq.current_borrower_id = null;
@@ -690,4 +693,119 @@ test('Work areas API: PD1/PD2 hierarchy, Pack/Mix groups, add/delete sub-areas, 
   });
   assert.equal(reqListAfterDel.status, 200);
   assert.equal(reqListAfterDel.data.requests[0].work_area_label, 'PD1 / PD1 Pack / Line 1');
+});
+
+test('Approval Center borrow & return key checklists: validation and persistence', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => server.close());
+
+  const adminSetup = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'chk_admin',
+      password: 'StrongPassword123',
+      name: 'Checklist Admin',
+      position: 'SHE Supervisor',
+      responsible_area: 'PD1'
+    }
+  });
+  assert.equal(adminSetup.status, 201);
+  const adminToken = adminSetup.data.token;
+
+  await jsonFetch(`${baseUrl}/api/equipment`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { lototo_code: 'LOTO-CHK-01', name: 'Safety Padlock Key #1', category: 'Padlock', storage_location: 'PD1 / PD1 Pack' }
+  });
+
+  const createReq = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      lototo_code: 'LOTO-CHK-01',
+      target_machine_tag: 'MIXER-01',
+      work_area_group: 'PD1 Mix',
+      work_description: 'Replace mixer seal',
+      energy_types: ['Electrical'],
+      start_time: '2026-12-15T08:00:00Z',
+      expected_end_time: '2026-12-15T12:00:00Z',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(createReq.status, 201);
+  const reqId = createReq.data.request.id;
+
+  const borrowChecklistIds = [
+    'verify_lock_and_key_code',
+    'verify_lock_condition_and_tag',
+    'verify_isolation_point_and_area',
+    'verify_zero_energy_tryout',
+    'verify_key_custody_rule'
+  ];
+
+  // Incomplete borrow checklist must fail with 400
+  const incompleteApprove = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      request_id: reqId,
+      action: 'APPROVE',
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      checklist: borrowChecklistIds.slice(0, 3).map(id => ({ id, checked: true }))
+    }
+  });
+  assert.equal(incompleteApprove.status, 400);
+
+  // Complete borrow checklist succeeds and persists all 5 items
+  const completeApprove = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      request_id: reqId,
+      action: 'APPROVE',
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      checklist: borrowChecklistIds.map(id => ({ id, checked: true }))
+    }
+  });
+  assert.equal(completeApprove.status, 200);
+  assert.equal(completeApprove.data.request.approval_status, 'APPROVED');
+  assert.equal(completeApprove.data.request.borrow_checklist.length, 5);
+  assert.equal(completeApprove.data.request.borrow_checklist.every(i => i.checked), true);
+
+  const returnChecklistIds = [
+    'verify_work_completed_and_tools_cleared',
+    'verify_personnel_safe_and_guards_restored',
+    'verify_affected_notified_before_unlock',
+    'verify_lock_tag_removed_and_key_returned',
+    'verify_equipment_stored_ready'
+  ];
+
+  // Incomplete return checklist must fail with 400
+  const incompleteReturn = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      request_id: reqId,
+      action: 'RETURN',
+      return_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      checklist: returnChecklistIds.slice(0, 4).map(id => ({ id, checked: true }))
+    }
+  });
+  assert.equal(incompleteReturn.status, 400);
+
+  // Complete return checklist succeeds and persists all 5 items
+  const completeReturn = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      request_id: reqId,
+      action: 'RETURN',
+      return_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      checklist: returnChecklistIds.map(id => ({ id, checked: true }))
+    }
+  });
+  assert.equal(completeReturn.status, 200);
+  assert.equal(completeReturn.data.request.approval_status, 'RETURNED');
+  assert.equal(completeReturn.data.request.return_checklist.length, 5);
+  assert.equal(completeReturn.data.request.return_checklist.every(i => i.checked), true);
 });

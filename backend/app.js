@@ -60,6 +60,103 @@ function formatWorkAreaLabel(mainArea, subGroup, subName) {
   return [mainArea, subGroup, subName].filter(Boolean).join(' / ') || null;
 }
 
+const BORROW_KEY_CHECKLIST = [
+  {
+    id: 'verify_lock_and_key_code',
+    label: 'ตรวจสอบรหัสแม่กุญแจและลูกกุญแจตรงตามรายการที่ขอยืม (1 แม่กุญแจ : 1 ลูกกุญแจ)'
+  },
+  {
+    id: 'verify_lock_condition_and_tag',
+    label: 'ตรวจสภาพแม่กุญแจ ก้ามปู (Hasp) และป้ายเตือน Danger Tag พร้อมใช้งานและระบุชื่อผู้ยืมชัดเจน'
+  },
+  {
+    id: 'verify_isolation_point_and_area',
+    label: 'ยืนยันจุดตัดแยกพลังงาน หมายเลขเครื่องจักร และพื้นที่การทำงานถูกต้องตรงกัน'
+  },
+  {
+    id: 'verify_zero_energy_tryout',
+    label: 'ตัดแยกแหล่งพลังงานอันตรายและทดสอบ Tryout ยืนยันพลังงานเป็นศูนย์ (Zero Energy) แล้ว'
+  },
+  {
+    id: 'verify_key_custody_rule',
+    label: 'ผู้ขอยืมรับทราบข้อกำหนดการถือลูกกุญแจไว้กับตัวตลอดเวลา และห้ามส่งต่อให้ผู้อื่น'
+  }
+];
+
+const RETURN_KEY_CHECKLIST = [
+  {
+    id: 'verify_work_completed_and_tools_cleared',
+    label: 'งานซ่อมบำรุงเสร็จสมบูรณ์ เก็บเครื่องมือและวัสดุออกจากพื้นที่เครื่องจักรครบถ้วน'
+  },
+  {
+    id: 'verify_personnel_safe_and_guards_restored',
+    label: 'ตรวจสอบความปลอดภัยพื้นที่ ไม่มีผู้ปฏิบัติงานในจุดอันตราย และติดตั้งฝาครอบ/การ์ดกลับครบแล้ว'
+  },
+  {
+    id: 'verify_affected_notified_before_unlock',
+    label: 'แจ้งหัวหน้างาน/เจ้าของพื้นที่และผู้เกี่ยวข้องทุกคนก่อนปลดล็อกและจ่ายพลังงานกลับ'
+  },
+  {
+    id: 'verify_lock_tag_removed_and_key_returned',
+    label: 'ปลดแม่กุญแจและป้ายเตือนออกจากจุดล็อกแล้ว พร้อมส่งคืนแม่กุญแจและลูกกุญแจครบถ้วนตรงรหัส'
+  },
+  {
+    id: 'verify_equipment_stored_ready',
+    label: 'ตรวจสภาพอุปกรณ์ LOTOTO ไม่ชำรุด และจัดเก็บกลับเข้าตู้สถานีในสถานะพร้อมใช้งาน'
+  }
+];
+
+function normalizeActionChecklist(action, rawChecklist, actorName) {
+  if (rawChecklist === undefined || rawChecklist === null) {
+    return { valid: true, items: null };
+  }
+
+  const template = action === 'RETURN' ? RETURN_KEY_CHECKLIST : BORROW_KEY_CHECKLIST;
+  const checkedMap = new Map();
+
+  if (Array.isArray(rawChecklist)) {
+    for (const entry of rawChecklist) {
+      if (entry && typeof entry === 'object' && entry.id) {
+        checkedMap.set(String(entry.id), Boolean(entry.checked));
+      } else if (typeof entry === 'string') {
+        checkedMap.set(entry, true);
+      }
+    }
+  } else if (typeof rawChecklist === 'object') {
+    for (const [k, v] of Object.entries(rawChecklist)) {
+      checkedMap.set(String(k), Boolean(v));
+    }
+  } else {
+    return {
+      valid: false,
+      message: 'รูปแบบข้อมูลรายการเช็คลิสต์ไม่ถูกต้อง'
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const normalized = template.map(item => ({
+    id: item.id,
+    label: item.label,
+    checked: Boolean(checkedMap.get(item.id)),
+    checked_at: checkedMap.get(item.id) ? nowIso : null,
+    checked_by: checkedMap.get(item.id) ? actorName : null
+  }));
+
+  if (action === 'APPROVE' || action === 'RETURN') {
+    const allChecked = normalized.every(item => item.checked);
+    if (!allChecked) {
+      return {
+        valid: false,
+        message: action === 'APPROVE'
+          ? 'กรุณาตรวจสอบและติ๊กเช็คลิสต์การยืมกุญแจให้ครบทุกรายการก่อนอนุมัติ'
+          : 'กรุณาตรวจสอบและติ๊กเช็คลิสต์การคืนกุญแจให้ครบทุกรายการก่อนตรวจรับคืน'
+      };
+    }
+  }
+
+  return { valid: true, items: normalized };
+}
+
 function asyncHandler(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 }
@@ -971,20 +1068,40 @@ function createApp({ config, db, storage }) {
         });
       }
 
+      const checklistResult = normalizeActionChecklist(action, req.body.checklist, req.user.name);
+      if (!checklistResult.valid) {
+        return res.status(400).json({
+          success: false,
+          message: checklistResult.message
+        });
+      }
+
+      const defaultChecklistSummary = checklistResult.items
+        ? action === 'APPROVE'
+          ? `ตรวจเช็คลิสต์การยืมกุญแจครบ ${checklistResult.items.filter(i => i.checked).length}/${checklistResult.items.length} รายการ`
+          : action === 'RETURN'
+            ? `ตรวจเช็คลิสต์การคืนกุญแจครบ ${checklistResult.items.filter(i => i.checked).length}/${checklistResult.items.length} รายการ`
+            : ''
+        : '';
+
+      const effectiveComment = comment || defaultChecklistSummary;
+
       const updated = await db.executeRequestActionWithTransaction({
         requestId,
         action,
         actorId: req.user.id,
         actorName: req.user.name,
-        comment,
+        comment: effectiveComment,
         lenderSignature,
-        returnSignature
+        returnSignature,
+        borrowChecklist: action === 'APPROVE' || action === 'REJECT' ? checklistResult.items : null,
+        returnChecklist: action === 'RETURN' ? checklistResult.items : null
       });
 
       const msgMap = {
-        APPROVE: 'อนุมัติคำขอสำเร็จ อุปกรณ์เปลี่ยนสถานะเป็นกำลังล็อกใช้งาน (LOCKED)',
+        APPROVE: 'อนุมัติการยืมกุญแจสำเร็จ อุปกรณ์เปลี่ยนสถานะเป็นกำลังล็อกใช้งาน (LOCKED)',
         REJECT: 'ปฏิเสธคำขอ อุปกรณ์คืนสู่สถานะพร้อมใช้งาน',
-        RETURN: 'ปลดล็อกและส่งคืนอุปกรณ์เรียบร้อยแล้ว'
+        RETURN: 'ตรวจรับคืนกุญแจและปลดล็อกเรียบร้อยแล้ว'
       };
 
       res.json({
