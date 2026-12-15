@@ -77,6 +77,11 @@ function mapRequestRow(row) {
     lototo_code: row.lototo_code,
     equipment_name: row.equipment_name,
     target_machine_tag: row.target_machine_tag,
+    work_area_id: row.work_area_id || null,
+    work_area_main: row.work_area_main || null,
+    work_area_group: row.work_area_group || null,
+    work_area_sub: row.work_area_sub || null,
+    work_area_label: row.work_area_label || null,
     work_description: row.work_description,
     energy_types: parseEnergyTypes(row.energy_types),
     start_time: row.start_time ? new Date(row.start_time).toISOString() : null,
@@ -100,6 +105,21 @@ function mapRequestRow(row) {
     return_receiver_id: row.return_receiver_id || null,
     return_receiver_name: row.return_receiver_name || null,
     actual_return_time: row.actual_return_time ? new Date(row.actual_return_time).toISOString() : null,
+    created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
+    updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null
+  };
+}
+
+function mapWorkAreaRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    main_area: row.main_area,
+    sub_group: row.sub_group,
+    name: row.name,
+    description: row.description || null,
+    created_by: row.created_by || null,
+    created_by_name: row.created_by_name || null,
     created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
     updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null
   };
@@ -378,6 +398,72 @@ class DatabaseService {
     return this.findEquipmentByCode(eqObj.lototo_code);
   }
 
+  async listWorkAreas() {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .query(`
+        SELECT *
+        FROM dbo.WorkAreas
+        ORDER BY main_area ASC, sub_group ASC, name ASC
+      `);
+    return res.recordset.map(mapWorkAreaRow);
+  }
+
+  async findWorkAreaById(id) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .query('SELECT * FROM dbo.WorkAreas WHERE id = @id');
+    return mapWorkAreaRow(res.recordset[0]);
+  }
+
+  async findWorkAreaByGroupAndName(subGroup, name) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('sub_group', sql.NVarChar(50), subGroup)
+      .input('name', sql.NVarChar(120), name)
+      .query('SELECT * FROM dbo.WorkAreas WHERE sub_group = @sub_group AND LOWER(name) = LOWER(@name)');
+    return mapWorkAreaRow(res.recordset[0]);
+  }
+
+  async createWorkArea(areaObj) {
+    const pool = await this.getPool();
+    const now = new Date();
+    await pool
+      .request()
+      .input('id', sql.NVarChar(50), areaObj.id)
+      .input('main_area', sql.NVarChar(20), areaObj.main_area)
+      .input('sub_group', sql.NVarChar(50), areaObj.sub_group)
+      .input('name', sql.NVarChar(120), areaObj.name)
+      .input('description', sql.NVarChar(255), areaObj.description || null)
+      .input('created_by', sql.NVarChar(50), areaObj.created_by || null)
+      .input('created_by_name', sql.NVarChar(100), areaObj.created_by_name || null)
+      .input('now', sql.DateTime2, now)
+      .query(`
+        INSERT INTO dbo.WorkAreas (
+          id, main_area, sub_group, name, description, created_by, created_by_name, created_at, updated_at
+        ) VALUES (
+          @id, @main_area, @sub_group, @name, @description, @created_by, @created_by_name, @now, @now
+        )
+      `);
+    return this.findWorkAreaById(areaObj.id);
+  }
+
+  async deleteWorkArea(id) {
+    const existing = await this.findWorkAreaById(id);
+    if (!existing) return null;
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .query('DELETE FROM dbo.WorkAreas WHERE id = @id');
+    if (!res.rowsAffected[0]) return null;
+    return existing;
+  }
+
   async listRequests() {
     const pool = await this.getPool();
     const res = await pool
@@ -465,6 +551,11 @@ class DatabaseService {
         .input('lototo_code', sql.NVarChar(50), reqObj.lototo_code)
         .input('equipment_name', sql.NVarChar(120), reqObj.equipment_name)
         .input('target_machine_tag', sql.NVarChar(100), reqObj.target_machine_tag)
+        .input('work_area_id', sql.NVarChar(50), reqObj.work_area_id || null)
+        .input('work_area_main', sql.NVarChar(20), reqObj.work_area_main || null)
+        .input('work_area_group', sql.NVarChar(50), reqObj.work_area_group || null)
+        .input('work_area_sub', sql.NVarChar(120), reqObj.work_area_sub || null)
+        .input('work_area_label', sql.NVarChar(255), reqObj.work_area_label || null)
         .input('work_description', sql.NVarChar(1000), reqObj.work_description)
         .input('energy_types', sql.NVarChar(255), energyString)
         .input('start_time', sql.DateTime2, new Date(reqObj.start_time))
@@ -488,7 +579,9 @@ class DatabaseService {
         .query(`
           INSERT INTO dbo.ApprovalRequests (
             id, request_number, requester_id, name, position, responsible_area,
-            lototo_code, equipment_name, target_machine_tag, work_description, energy_types,
+            lototo_code, equipment_name, target_machine_tag,
+            work_area_id, work_area_main, work_area_group, work_area_sub, work_area_label,
+            work_description, energy_types,
             start_time, expected_end_time, estimated_duration_hours, risk_score, risk_level,
             isolation_photo_url, azure_blob_container, azure_blob_blobname,
             borrower_signature_url, borrower_signed_at, approval_status,
@@ -496,7 +589,9 @@ class DatabaseService {
             lender_signed_at, approved_at, created_at, updated_at
           ) VALUES (
             @id, @request_number, @requester_id, @name, @position, @responsible_area,
-            @lototo_code, @equipment_name, @target_machine_tag, @work_description, @energy_types,
+            @lototo_code, @equipment_name, @target_machine_tag,
+            @work_area_id, @work_area_main, @work_area_group, @work_area_sub, @work_area_label,
+            @work_description, @energy_types,
             @start_time, @expected_end_time, @estimated_duration_hours, @risk_score, @risk_level,
             @isolation_photo_url, @azure_blob_container, @azure_blob_blobname,
             @borrower_signature_url, @borrower_signed_at, @approval_status,

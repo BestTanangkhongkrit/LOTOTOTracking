@@ -15,6 +15,29 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+const DEFAULT_WORK_AREA_STRUCTURE = [
+  {
+    code: 'PD1',
+    label: 'PD1',
+    groups: [
+      { code: 'PD1 Pack', label: 'PD1 Pack', main_area: 'PD1' },
+      { code: 'PD1 Mix', label: 'PD1 Mix', main_area: 'PD1' }
+    ]
+  },
+  {
+    code: 'PD2',
+    label: 'PD2',
+    groups: [
+      { code: 'PD2 Pack', label: 'PD2 Pack', main_area: 'PD2' },
+      { code: 'PD2 Mix', label: 'PD2 Mix', main_area: 'PD2' }
+    ]
+  }
+];
+
+function groupToSlug(groupCode) {
+  return String(groupCode || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+}
+
 /**
  * Reusable Digital Signature Pad Manager (Mouse + Touch + Stylus via Pointer Events)
  */
@@ -141,12 +164,16 @@ const App = {
   requests: [],
   users: [],
   approvers: [],
+  workAreas: [],
+  workAreaHierarchy: [],
   serverStatus: null,
   allowSelfRegister: true,
   selectedPhotoBase64: null,
   selectedPhotoName: null,
   selectedPhotoMimeType: null,
   activeFilter: 'ALL',
+  activeApprovalAreaFilter: 'ALL',
+  activeAreaMainFilter: 'ALL',
 
   async init() {
     window.ApiClient.onUnauthorized = (msg) => this.handleUnauthorized(msg);
@@ -200,6 +227,8 @@ const App = {
     this.requests = [];
     this.users = [];
     this.approvers = [];
+    this.workAreas = [];
+    this.workAreaHierarchy = [];
     this.renderHeader();
     if (msg) this.showToast(msg, 'info');
     this.showUnauthenticatedEntry();
@@ -212,6 +241,8 @@ const App = {
     this.requests = [];
     this.users = [];
     this.approvers = [];
+    this.workAreas = [];
+    this.workAreaHierarchy = [];
     this.renderHeader();
     this.showToast('ออกจากระบบเรียบร้อยแล้ว', 'info');
     this.showUnauthenticatedEntry();
@@ -221,11 +252,51 @@ const App = {
     return Boolean(user && user.role === 'ADMIN');
   },
 
+  buildLocalWorkAreaHierarchy(workAreas = []) {
+    return DEFAULT_WORK_AREA_STRUCTURE.map(main => ({
+      code: main.code,
+      label: main.label,
+      groups: main.groups.map(group => ({
+        code: group.code,
+        label: group.label,
+        main_area: group.main_area,
+        sub_areas: workAreas.filter(w => w.sub_group === group.code)
+      }))
+    }));
+  },
+
+  getWorkAreaHierarchy() {
+    if (Array.isArray(this.workAreaHierarchy) && this.workAreaHierarchy.length > 0) {
+      return this.workAreaHierarchy;
+    }
+    return this.buildLocalWorkAreaHierarchy(this.workAreas);
+  },
+
+  renderWorkAreaDatalistHtml(datalistId = 'workAreaSuggestions') {
+    const options = [];
+    const hierarchy = this.getWorkAreaHierarchy();
+    hierarchy.forEach(main => {
+      options.push(main.label);
+      main.groups.forEach(group => {
+        options.push(`${main.label} / ${group.label}`);
+        (group.sub_areas || []).forEach(sub => {
+          options.push(`${main.label} / ${group.label} / ${sub.name}`);
+        });
+      });
+    });
+    return `
+      <datalist id="${escapeHtml(datalistId)}">
+        ${options.map(opt => `<option value="${escapeHtml(opt)}"></option>`).join('')}
+      </datalist>
+    `;
+  },
+
   async refreshData() {
     const tasks = [
       window.ApiClient.getEquipment(),
       window.ApiClient.getRequests(),
-      window.ApiClient.getApprovers()
+      window.ApiClient.getApprovers(),
+      window.ApiClient.getWorkAreas()
     ];
     if (this.isAdmin()) {
       tasks.push(window.ApiClient.getUsers());
@@ -235,7 +306,12 @@ const App = {
     this.equipment = results[0] || [];
     this.requests = results[1] || [];
     this.approvers = results[2] || [];
-    this.users = this.isAdmin() ? (results[3] || []) : [];
+    const areaData = results[3] || { hierarchy: [], workAreas: [] };
+    this.workAreas = areaData.workAreas || [];
+    this.workAreaHierarchy = Array.isArray(areaData.hierarchy) && areaData.hierarchy.length > 0
+      ? areaData.hierarchy
+      : this.buildLocalWorkAreaHierarchy(this.workAreas);
+    this.users = this.isAdmin() ? (results[4] || []) : [];
   },
 
   renderHeader() {
@@ -270,8 +346,9 @@ const App = {
 
     const mobileGrid = document.getElementById('mobileBottomNavGrid');
     if (mobileGrid) {
-      mobileGrid.classList.toggle('grid-cols-5', isAuthenticated && admin);
-      mobileGrid.classList.toggle('grid-cols-3', isAuthenticated && !admin);
+      mobileGrid.classList.toggle('grid-cols-6', isAuthenticated && admin);
+      mobileGrid.classList.toggle('grid-cols-4', isAuthenticated && !admin);
+      mobileGrid.classList.remove('grid-cols-5', 'grid-cols-3');
     }
 
     if (!userDisplay || !this.currentUser) return;
@@ -332,6 +409,9 @@ const App = {
       case 'dashboard':
         this.renderDashboard(container);
         break;
+      case 'areas':
+        this.renderWorkAreasPage(container);
+        break;
       case 'request':
         this.renderRequestForm(container);
         break;
@@ -347,6 +427,402 @@ const App = {
   },
 
   // --------------------------------------------------------------------------
+  // 1.5 WORK AREAS VIEW (พื้นที่การทำงาน: PD1 / PD2 -> Pack / Mix -> พื้นที่ย่อย)
+  // --------------------------------------------------------------------------
+  setAreaMainFilter(mainCode) {
+    this.activeAreaMainFilter = mainCode || 'ALL';
+    const container = document.getElementById('mainContent');
+    if (container && this.currentTab === 'areas') {
+      this.renderWorkAreasPage(container);
+    }
+  },
+
+  openWorkAreasTab(mainCode = 'ALL') {
+    this.activeAreaMainFilter = mainCode || 'ALL';
+    this.navigateTo('areas');
+  },
+
+  renderWorkAreasPage(container) {
+    const admin = this.isAdmin();
+    const hierarchy = this.getWorkAreaHierarchy();
+    const visibleMains = this.activeAreaMainFilter === 'ALL'
+      ? hierarchy
+      : hierarchy.filter(m => m.code === this.activeAreaMainFilter);
+
+    const activeReqs = this.requests.filter(r => r.approval_status === 'APPROVED' || r.approval_status === 'PENDING');
+    const pd1Count = this.workAreas.filter(w => w.main_area === 'PD1').length;
+    const pd2Count = this.workAreas.filter(w => w.main_area === 'PD2').length;
+
+    container.innerHTML = `
+      <div class="space-y-6">
+        <!-- Header Banner -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-lg md:text-xl font-bold text-slate-800">🏭 พื้นที่การทำงาน (Work Areas)</h1>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                ทั้งหมด ${this.workAreas.length} พื้นที่ย่อย
+              </span>
+            </div>
+            <p class="text-xs text-slate-500 mt-1">
+              แบ่งโครงสร้างเป็น 2 หัวข้อใหญ่ (<strong>PD1</strong>, <strong>PD2</strong>) ย่อยเป็น <strong>PD1 Pack</strong>, <strong>PD1 Mix</strong>, <strong>PD2 Pack</strong>, <strong>PD2 Mix</strong> และสามารถเพิ่มหรือลบพื้นที่ย่อยได้เอง
+            </p>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap text-xs">
+            <button onclick="App.setAreaMainFilter('ALL')" class="px-3 py-1.5 rounded-xl font-semibold transition ${this.activeAreaMainFilter === 'ALL' ? 'bg-slate-900 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
+              ทั้งหมด (${this.workAreas.length})
+            </button>
+            <button onclick="App.setAreaMainFilter('PD1')" class="px-3 py-1.5 rounded-xl font-semibold transition ${this.activeAreaMainFilter === 'PD1' ? 'bg-amber-500 text-slate-950 font-bold shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
+              PD1 (${pd1Count})
+            </button>
+            <button onclick="App.setAreaMainFilter('PD2')" class="px-3 py-1.5 rounded-xl font-semibold transition ${this.activeAreaMainFilter === 'PD2' ? 'bg-sky-600 text-white font-bold shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
+              PD2 (${pd2Count})
+            </button>
+          </div>
+        </div>
+
+        ${!admin ? `
+          <div class="bg-blue-50 border border-blue-200 text-blue-800 rounded-xl px-4 py-3 text-xs flex items-center gap-2">
+            <span>ℹ️</span>
+            <span>คุณกำลังดูโครงสร้างพื้นที่การทำงาน (เฉพาะ <strong>Admin</strong> เท่านั้นที่สามารถเพิ่มหรือลบพื้นที่ย่อยได้)</span>
+          </div>
+        ` : ''}
+
+        <!-- Main Sections: PD1 & PD2 -->
+        <div class="space-y-6">
+          ${visibleMains.map(main => {
+            const isPd1 = main.code === 'PD1';
+            const mainTotalSubs = main.groups.reduce((sum, g) => sum + (g.sub_areas || []).length, 0);
+            const mainActiveCount = activeReqs.filter(r => r.work_area_main === main.code).length;
+            const headerAccent = isPd1
+              ? 'from-slate-900 via-slate-800 to-amber-950 border-amber-500/30'
+              : 'from-slate-900 via-slate-800 to-sky-950 border-sky-500/30';
+            const badgeAccent = isPd1
+              ? 'bg-amber-500 text-slate-950'
+              : 'bg-sky-500 text-white';
+
+            return `
+              <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <!-- Main Heading Banner (PD1 / PD2) -->
+                <div class="bg-gradient-to-r ${headerAccent} text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div class="flex items-center gap-3">
+                    <span class="px-3 py-1 rounded-xl font-extrabold text-sm tracking-wide shadow ${badgeAccent}">
+                      ${escapeHtml(main.label)}
+                    </span>
+                    <div>
+                      <h2 class="text-base md:text-lg font-bold tracking-tight">พื้นที่การทำงาน ${escapeHtml(main.label)}</h2>
+                      <p class="text-[11px] text-slate-300">
+                        หมวดย่อย: ${main.groups.map(g => escapeHtml(g.label)).join(' • ')}
+                      </p>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2 text-xs">
+                    <span class="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 font-semibold">
+                      📍 ${mainTotalSubs} พื้นที่ย่อย
+                    </span>
+                    ${mainActiveCount > 0 ? `
+                      <span class="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-400/30 font-semibold">
+                        🔐 LOTO ใช้งานอยู่ ${mainActiveCount} งาน
+                      </span>
+                    ` : ''}
+                  </div>
+                </div>
+
+                <!-- Sub-groups Grid (Pack / Mix) -->
+                <div class="p-4 md:p-5 grid grid-cols-1 lg:grid-cols-2 gap-4 bg-slate-50/40">
+                  ${main.groups.map(group => {
+                    const subAreas = group.sub_areas || [];
+                    const slug = groupToSlug(group.code);
+                    const isPack = group.code.toLowerCase().includes('pack');
+                    const groupIcon = isPack ? '📦' : '⚙️';
+                    const groupActiveCount = activeReqs.filter(r => r.work_area_group === group.code).length;
+
+                    return `
+                      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between overflow-hidden">
+                        <div class="p-4 space-y-3">
+                          <!-- Group Title -->
+                          <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                            <div class="flex items-center gap-2">
+                              <span class="w-8 h-8 rounded-xl ${isPd1 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-sky-50 text-sky-700 border-sky-200'} border flex items-center justify-center text-sm">
+                                ${groupIcon}
+                              </span>
+                              <div>
+                                <h3 class="font-bold text-slate-800 text-sm md:text-base">${escapeHtml(group.label)}</h3>
+                                <div class="text-[11px] text-slate-400">${escapeHtml(main.label)} &rsaquo; ${escapeHtml(group.label)}</div>
+                              </div>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                              ${groupActiveCount > 0 ? `
+                                <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                                  🔐 ${groupActiveCount}
+                                </span>
+                              ` : ''}
+                              <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                                ${subAreas.length} พื้นที่ย่อย
+                              </span>
+                            </div>
+                          </div>
+
+                          <!-- Inline Add Sub-Area Form (Admin Only) -->
+                          ${admin ? `
+                            <form class="flex items-center gap-2" onsubmit="App.handleAddWorkArea(event, '${escapeHtml(group.code)}')">
+                              <input
+                                type="text"
+                                id="newSubAreaInput_${slug}"
+                                required
+                                maxlength="120"
+                                placeholder="พิมพ์ชื่อพื้นที่ย่อยใน ${escapeHtml(group.label)}..."
+                                class="flex-1 min-w-0 px-3 py-2 text-xs md:text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 ${isPd1 ? 'focus:ring-amber-500' : 'focus:ring-sky-500'} bg-slate-50/70 focus:bg-white transition"
+                              >
+                              <button
+                                type="submit"
+                                id="addSubAreaBtn_${slug}"
+                                class="px-3.5 py-2 text-xs font-bold rounded-xl shadow-sm transition shrink-0 ${isPd1 ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-sky-600 hover:bg-sky-500 text-white'}"
+                              >
+                                + เพิ่ม
+                              </button>
+                            </form>
+                          ` : ''}
+
+                          <!-- Sub-Areas List -->
+                          ${subAreas.length === 0 ? `
+                            <div class="text-center py-6 px-4 border-2 border-dashed border-slate-200 rounded-xl bg-slate-50/60">
+                              <div class="text-xs font-semibold text-slate-500">ยังไม่มีพื้นที่ย่อยใน ${escapeHtml(group.label)}</div>
+                              <div class="text-[11px] text-slate-400 mt-1">
+                                ${admin ? 'พิมพ์ชื่อพื้นที่ย่อยในช่องด้านบนแล้วกด "+ เพิ่ม" เพื่อเพิ่มพื้นที่ย่อย' : 'รอ Admin เพิ่มรายการพื้นที่ย่อยในหมวดนี้'}
+                              </div>
+                            </div>
+                          ` : `
+                            <div class="space-y-2 max-h-80 overflow-y-auto pr-0.5">
+                              ${subAreas.map((sub, idx) => {
+                                const subLockedCount = activeReqs.filter(r => r.work_area_id === sub.id && r.approval_status === 'APPROVED').length;
+                                const subPendingCount = activeReqs.filter(r => r.work_area_id === sub.id && r.approval_status === 'PENDING').length;
+
+                                return `
+                                  <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/60 hover:border-slate-300 hover:bg-white transition group">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                      <span class="w-6 h-6 rounded-lg bg-slate-200/80 text-slate-600 text-[11px] font-bold flex items-center justify-center shrink-0">
+                                        ${idx + 1}
+                                      </span>
+                                      <div class="min-w-0">
+                                        <div class="font-semibold text-slate-800 text-xs md:text-sm truncate">${escapeHtml(sub.name)}</div>
+                                        ${sub.description ? `<div class="text-[11px] text-slate-400 truncate">${escapeHtml(sub.description)}</div>` : ''}
+                                        ${(subLockedCount > 0 || subPendingCount > 0) ? `
+                                          <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                                            ${subLockedCount > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">🔐 ล็อกอยู่ ${subLockedCount}</span>` : ''}
+                                            ${subPendingCount > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200">⏳ รออนุมัติ ${subPendingCount}</span>` : ''}
+                                          </div>
+                                        ` : ''}
+                                      </div>
+                                    </div>
+
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        onclick="App.openRequestForWorkArea('${escapeHtml(sub.id)}')"
+                                        class="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition"
+                                        title="ขออนุมัติ LOTOTO ในพื้นที่นี้"
+                                      >
+                                        ขออนุมัติ
+                                      </button>
+                                      ${admin ? `
+                                        <button
+                                          type="button"
+                                          onclick="App.openDeleteWorkAreaModal('${escapeHtml(sub.id)}')"
+                                          class="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition"
+                                          title="ลบพื้นที่ย่อยนี้"
+                                        >
+                                          🗑️ ลบ
+                                        </button>
+                                      ` : ''}
+                                    </div>
+                                  </div>
+                                `;
+                              }).join('')}
+                            </div>
+                          `}
+                        </div>
+
+                        <!-- Card Footer -->
+                        <div class="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                          <span>กลุ่มงาน: ${escapeHtml(group.label)}</span>
+                          <button
+                            type="button"
+                            onclick="App.openRequestForWorkArea(null, '${escapeHtml(group.code)}')"
+                            class="text-amber-600 hover:text-amber-700 font-bold hover:underline"
+                          >
+                            ขออนุมัติใน ${escapeHtml(group.label)} &rarr;
+                          </button>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </section>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  },
+
+  async handleAddWorkArea(e, subGroup) {
+    e.preventDefault();
+    if (!this.isAdmin()) {
+      this.showToast('เฉพาะ Admin เท่านั้นที่เพิ่มพื้นที่ย่อยได้', 'info');
+      return;
+    }
+
+    const slug = groupToSlug(subGroup);
+    const input = document.getElementById(`newSubAreaInput_${slug}`);
+    const btn = document.getElementById(`addSubAreaBtn_${slug}`);
+    const name = input ? input.value.trim() : '';
+    if (!name) {
+      this.showToast('กรุณาระบุชื่อพื้นที่ย่อย', 'info');
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'กำลังเพิ่ม...';
+    }
+
+    try {
+      const res = await window.ApiClient.createWorkArea({
+        sub_group: subGroup,
+        name
+      });
+
+      if (res.success) {
+        this.showToast(res.message || 'เพิ่มพื้นที่ย่อยสำเร็จ', 'success');
+        await this.refreshData();
+        if (this.currentTab === 'areas') {
+          this.renderWorkAreasPage(document.getElementById('mainContent'));
+          setTimeout(() => {
+            document.getElementById(`newSubAreaInput_${slug}`)?.focus();
+          }, 30);
+        }
+      } else {
+        this.showToast(res.message || 'ไม่สามารถเพิ่มพื้นที่ย่อยได้', 'info');
+      }
+    } finally {
+      const currentBtn = document.getElementById(`addSubAreaBtn_${slug}`);
+      if (currentBtn) {
+        currentBtn.disabled = false;
+        currentBtn.innerText = '+ เพิ่ม';
+      }
+    }
+  },
+
+  openDeleteWorkAreaModal(areaId) {
+    if (!this.isAdmin()) {
+      this.showToast('เฉพาะ Admin เท่านั้นที่ลบพื้นที่ย่อยได้', 'info');
+      return;
+    }
+    const area = this.workAreas.find(w => w.id === areaId);
+    if (!area) return;
+
+    document.getElementById('deleteWorkAreaModal')?.remove();
+    const modal = document.createElement('div');
+    modal.className = 'fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop';
+    modal.id = 'deleteWorkAreaModal';
+
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl modal-content-animated space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h3 class="font-bold text-slate-800 text-base">ยืนยันการลบพื้นที่ย่อย</h3>
+          <button onclick="document.getElementById('deleteWorkAreaModal').remove()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+
+        <div class="space-y-2 text-xs text-slate-600">
+          <p>คุณต้องการลบพื้นที่ย่อยนี้ใช่หรือไม่?</p>
+          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900">
+            <div class="text-[11px] text-rose-600 font-semibold">${escapeHtml(area.main_area)} &rsaquo; ${escapeHtml(area.sub_group)}</div>
+            <div class="text-sm font-bold mt-0.5">${escapeHtml(area.name)}</div>
+          </div>
+          <p class="text-[11px] text-slate-400">
+            หมายเหตุ: ประวัติคำขอ LOTOTO ที่เคยบันทึกไว้ก่อนหน้านี้จะยังคงถูกเก็บไว้ในระบบตามเดิม
+          </p>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" onclick="document.getElementById('deleteWorkAreaModal').remove()" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200">
+            ยกเลิก
+          </button>
+          <button type="button" id="confirmDeleteWorkAreaBtn" onclick="App.confirmDeleteWorkArea('${escapeHtml(area.id)}')" class="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 rounded-xl shadow">
+            🗑️ ยืนยันการลบ
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+  },
+
+  async confirmDeleteWorkArea(areaId) {
+    if (!this.isAdmin()) return;
+    const btn = document.getElementById('confirmDeleteWorkAreaBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'กำลังลบ...';
+    }
+
+    try {
+      const res = await window.ApiClient.deleteWorkArea(areaId);
+      if (res.success) {
+        document.getElementById('deleteWorkAreaModal')?.remove();
+        this.showToast(res.message || 'ลบพื้นที่ย่อยเรียบร้อยแล้ว', 'success');
+        await this.refreshData();
+        if (this.currentTab === 'areas') {
+          this.renderWorkAreasPage(document.getElementById('mainContent'));
+        }
+      } else {
+        this.showToast(res.message || 'ไม่สามารถลบพื้นที่ย่อยได้', 'info');
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '🗑️ ยืนยันการลบ';
+      }
+    }
+  },
+
+  openRequestForWorkArea(areaId = null, fallbackGroup = null) {
+    let preselect = null;
+    if (areaId) {
+      const found = this.workAreas.find(w => w.id === areaId);
+      if (found) {
+        preselect = {
+          main_area: found.main_area,
+          sub_group: found.sub_group,
+          id: found.id
+        };
+      }
+    } else if (fallbackGroup) {
+      const mainObj = this.getWorkAreaHierarchy().find(m => m.groups.some(g => g.code === fallbackGroup));
+      if (mainObj) {
+        preselect = {
+          main_area: mainObj.code,
+          sub_group: fallbackGroup,
+          id: null
+        };
+      }
+    }
+
+    this.navigateTo('request');
+    if (preselect) {
+      setTimeout(() => {
+        const mainSel = document.getElementById('reqWorkAreaMain');
+        if (mainSel) {
+          mainSel.value = preselect.main_area;
+          this.handleRequestMainAreaChange(preselect.main_area, preselect.sub_group, preselect.id);
+        }
+      }, 30);
+    }
+  },
+
+  // --------------------------------------------------------------------------
   // 1. DASHBOARD VIEW
   // --------------------------------------------------------------------------
   renderDashboard(container) {
@@ -356,6 +832,8 @@ const App = {
     const borrowedEq = this.equipment.filter(e => e.equipment_status === 'BORROWED').length;
     const pendingReqs = this.requests.filter(r => r.approval_status === 'PENDING').length;
     const approvedReqs = this.requests.filter(r => r.approval_status === 'APPROVED').length;
+    const activeReqs = this.requests.filter(r => r.approval_status === 'APPROVED' || r.approval_status === 'PENDING');
+    const hierarchy = this.getWorkAreaHierarchy();
     const admin = this.isAdmin();
 
     container.innerHTML = `
@@ -414,6 +892,78 @@ const App = {
             </div>
             <div class="mt-2 text-2xl font-extrabold text-emerald-600">${approvedReqs} <span class="text-xs font-normal text-slate-500">งาน</span></div>
             <div class="mt-1 text-xs text-emerald-600 font-medium">ติดตามสถานะแบบเรียลไทม์</div>
+          </div>
+        </div>
+
+        <!-- Work Areas Overview (PD1 / PD2) -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="text-base md:text-lg font-bold text-slate-800">🏭 พื้นที่การทำงาน (PD1 / PD2)</h2>
+              <p class="text-xs text-slate-500">โครงสร้างพื้นที่หลักและพื้นที่ย่อยในสายการผลิต (${this.workAreas.length} พื้นที่ย่อย)</p>
+            </div>
+            <button onclick="App.openWorkAreasTab('ALL')" class="px-3 py-1.5 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-xl transition self-start sm:self-auto">
+              ${admin ? 'จัดการพื้นที่ย่อย &rarr;' : 'ดูพื้นที่การทำงานทั้งหมด &rarr;'}
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${hierarchy.map(main => {
+              const isPd1 = main.code === 'PD1';
+              const mainSubs = main.groups.reduce((acc, g) => acc + (g.sub_areas || []).length, 0);
+              const mainActive = activeReqs.filter(r => r.work_area_main === main.code).length;
+
+              return `
+                <div class="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                      <span class="px-2.5 py-0.5 rounded-lg text-xs font-extrabold ${isPd1 ? 'bg-amber-500 text-slate-950' : 'bg-sky-600 text-white'}">
+                        ${escapeHtml(main.label)}
+                      </span>
+                      <span class="text-xs font-semibold text-slate-600">${mainSubs} พื้นที่ย่อย</span>
+                    </div>
+                    <button onclick="App.openWorkAreasTab('${escapeHtml(main.code)}')" class="text-[11px] font-bold ${isPd1 ? 'text-amber-700' : 'text-sky-700'} hover:underline">
+                      ${admin ? '+ เพิ่ม/ลบพื้นที่ย่อย' : 'ดูทั้งหมด'} &rarr;
+                    </button>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    ${main.groups.map(group => {
+                      const subs = group.sub_areas || [];
+                      const groupActive = activeReqs.filter(r => r.work_area_group === group.code).length;
+                      const previewSubs = subs.slice(0, 3);
+                      const remaining = Math.max(0, subs.length - previewSubs.length);
+
+                      return `
+                        <div onclick="App.openWorkAreasTab('${escapeHtml(main.code)}')" class="cursor-pointer bg-white rounded-xl p-3 border border-slate-200 hover:border-amber-300 transition space-y-2">
+                          <div class="flex items-center justify-between gap-1">
+                            <span class="font-bold text-slate-800 text-xs">${escapeHtml(group.label)}</span>
+                            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${subs.length} ย่อย</span>
+                          </div>
+                          ${previewSubs.length === 0 ? `
+                            <div class="text-[11px] text-slate-400 italic">ยังไม่มีพื้นที่ย่อย</div>
+                          ` : `
+                            <div class="flex flex-wrap gap-1">
+                              ${previewSubs.map(s => `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 truncate max-w-[120px]">${escapeHtml(s.name)}</span>`).join('')}
+                              ${remaining > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-semibold">+${remaining}</span>` : ''}
+                            </div>
+                          `}
+                          ${groupActive > 0 ? `
+                            <div class="text-[10px] font-bold text-amber-700">🔐 กำลังใช้งาน LOTO ${groupActive} งาน</div>
+                          ` : ''}
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+
+                  ${mainActive > 0 ? `
+                    <div class="text-[11px] text-amber-700 font-semibold pt-1">
+                      มีงาน LOTO ที่กำลังดำเนินการ/รออนุมัติใน ${escapeHtml(main.label)} จำนวน ${mainActive} รายการ
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
           </div>
         </div>
 
@@ -540,6 +1090,11 @@ const App = {
                         </td>
                         <td class="py-3 px-3">
                           <div class="font-medium text-slate-700">${escapeHtml(req.target_machine_tag)}</div>
+                          ${req.work_area_label ? `
+                            <div class="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 mt-0.5">
+                              🏭 ${escapeHtml(req.work_area_label)}
+                            </div>
+                          ` : ''}
                           <div class="text-[11px] text-slate-500">${escapeHtml(req.responsible_area)}</div>
                         </td>
                         <td class="py-3 px-3">
@@ -626,7 +1181,8 @@ const App = {
 
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่รับผิดชอบ <span class="text-red-500">*</span></label>
-                <input type="text" id="reqArea" required value="${escapeHtml(this.currentUser.responsible_area)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-50">
+                <input type="text" id="reqArea" list="reqWorkAreaSuggestions" required value="${escapeHtml(this.currentUser.responsible_area)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-50">
+                ${this.renderWorkAreaDatalistHtml('reqWorkAreaSuggestions')}
               </div>
             </div>
           </div>
@@ -662,9 +1218,48 @@ const App = {
 
           <!-- Section 3: รายละเอียดเครื่องจักรและแหล่งพลังงาน -->
           <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
-            <div class="flex items-center gap-2 border-b border-slate-100 pb-3">
-              <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">3</span>
-              <h2 class="font-bold text-slate-800 text-sm md:text-base">รายละเอียดหน้างานและชนิดพลังงานอันตราย</h2>
+            <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div class="flex items-center gap-2">
+                <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">3</span>
+                <h2 class="font-bold text-slate-800 text-sm md:text-base">พื้นที่การทำงาน รายละเอียดหน้างาน และชนิดพลังงานอันตราย</h2>
+              </div>
+              ${admin ? `
+                <button type="button" onclick="App.showQuickAddWorkAreaModal()" class="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition shrink-0">
+                  + เพิ่มพื้นที่ย่อย
+                </button>
+              ` : ''}
+            </div>
+
+            <!-- Work Area Cascading Selector (PD1 / PD2 -> Pack / Mix -> Sub-Area) -->
+            <div class="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200 space-y-3">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="text-xs font-bold text-slate-700">🏭 พื้นที่การทำงาน (Work Area) <span class="text-red-500">*</span></div>
+                <div id="reqWorkAreaPreview" class="text-[11px] font-semibold text-amber-700 hidden"></div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">หัวข้อหลัก (PD1 / PD2) <span class="text-red-500">*</span></label>
+                  <select id="reqWorkAreaMain" required onchange="App.handleRequestMainAreaChange(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+                    <option value="">-- เลือก PD1 / PD2 --</option>
+                    ${this.getWorkAreaHierarchy().map(m => `<option value="${escapeHtml(m.code)}">${escapeHtml(m.label)}</option>`).join('')}
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">กลุ่มงาน (Pack / Mix) <span class="text-red-500">*</span></label>
+                  <select id="reqWorkAreaGroup" required disabled onchange="App.handleRequestGroupAreaChange(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500">
+                    <option value="">-- เลือกหัวข้อหลักก่อน --</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">พื้นที่ย่อย (Sub-Area)</label>
+                  <select id="reqWorkAreaSub" disabled onchange="App.updateRequestWorkAreaPreview()" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500">
+                    <option value="">-- เลือกกลุ่มงานก่อน --</option>
+                  </select>
+                </div>
+              </div>
+              <div id="reqWorkAreaSubHint" class="text-[11px] text-slate-400 hidden"></div>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -874,6 +1469,200 @@ const App = {
     wrap.classList.toggle('hidden', !needsPwd);
   },
 
+  handleRequestMainAreaChange(mainCode, preselectGroup = null, preselectSubId = null) {
+    const groupSel = document.getElementById('reqWorkAreaGroup');
+    const subSel = document.getElementById('reqWorkAreaSub');
+    const hint = document.getElementById('reqWorkAreaSubHint');
+    if (!groupSel || !subSel) return;
+
+    const mainObj = this.getWorkAreaHierarchy().find(m => m.code === mainCode);
+    if (!mainObj) {
+      groupSel.innerHTML = '<option value="">-- เลือกหัวข้อหลักก่อน --</option>';
+      groupSel.disabled = true;
+      groupSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500';
+      subSel.innerHTML = '<option value="">-- เลือกกลุ่มงานก่อน --</option>';
+      subSel.disabled = true;
+      subSel.required = false;
+      subSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500';
+      if (hint) hint.classList.add('hidden');
+      this.updateRequestWorkAreaPreview();
+      return;
+    }
+
+    groupSel.disabled = false;
+    groupSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white';
+    groupSel.innerHTML = [
+      '<option value="">-- เลือกกลุ่มงาน --</option>',
+      ...mainObj.groups.map(g => `<option value="${escapeHtml(g.code)}" ${preselectGroup === g.code ? 'selected' : ''}>${escapeHtml(g.label)}</option>`)
+    ].join('');
+
+    if (preselectGroup) {
+      groupSel.value = preselectGroup;
+      this.handleRequestGroupAreaChange(preselectGroup, preselectSubId);
+    } else {
+      subSel.innerHTML = '<option value="">-- เลือกกลุ่มงานก่อน --</option>';
+      subSel.disabled = true;
+      subSel.required = false;
+      subSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500';
+      if (hint) hint.classList.add('hidden');
+      this.updateRequestWorkAreaPreview();
+    }
+  },
+
+  handleRequestGroupAreaChange(groupCode, preselectSubId = null) {
+    const subSel = document.getElementById('reqWorkAreaSub');
+    const hint = document.getElementById('reqWorkAreaSubHint');
+    if (!subSel) return;
+
+    if (!groupCode) {
+      subSel.innerHTML = '<option value="">-- เลือกกลุ่มงานก่อน --</option>';
+      subSel.disabled = true;
+      subSel.required = false;
+      subSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500';
+      if (hint) hint.classList.add('hidden');
+      this.updateRequestWorkAreaPreview();
+      return;
+    }
+
+    const subAreas = this.workAreas.filter(w => w.sub_group === groupCode);
+    if (subAreas.length === 0) {
+      subSel.innerHTML = '<option value="">-- ยังไม่มีพื้นที่ย่อย (ใช้ระดับกลุ่มงาน) --</option>';
+      subSel.disabled = true;
+      subSel.required = false;
+      subSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500';
+      if (hint) {
+        hint.classList.remove('hidden');
+        hint.innerHTML = this.isAdmin()
+          ? `ยังไม่มีพื้นที่ย่อยใน <strong>${escapeHtml(groupCode)}</strong> — สามารถส่งคำขอในระดับกลุ่มงานได้ หรือกด <button type="button" onclick="App.showQuickAddWorkAreaModal('${escapeHtml(groupCode)}')" class="text-amber-700 font-bold underline">+ เพิ่มพื้นที่ย่อยทันที</button>`
+          : `ยังไม่มีพื้นที่ย่อยใน <strong>${escapeHtml(groupCode)}</strong> — สามารถส่งคำขอในระดับกลุ่มงานได้`;
+      }
+    } else {
+      subSel.disabled = false;
+      subSel.required = true;
+      subSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white';
+      subSel.innerHTML = [
+        '<option value="">-- เลือกพื้นที่ย่อย --</option>',
+        ...subAreas.map(s => `<option value="${escapeHtml(s.id)}" ${preselectSubId === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`)
+      ].join('');
+      if (preselectSubId) subSel.value = preselectSubId;
+      if (hint) hint.classList.add('hidden');
+    }
+
+    this.updateRequestWorkAreaPreview();
+  },
+
+  updateRequestWorkAreaPreview() {
+    const preview = document.getElementById('reqWorkAreaPreview');
+    if (!preview) return;
+    const mainVal = document.getElementById('reqWorkAreaMain')?.value || '';
+    const groupVal = document.getElementById('reqWorkAreaGroup')?.value || '';
+    const subId = document.getElementById('reqWorkAreaSub')?.value || '';
+    const subObj = subId ? this.workAreas.find(w => w.id === subId) : null;
+
+    const parts = [mainVal, groupVal, subObj ? subObj.name : null].filter(Boolean);
+    if (parts.length === 0) {
+      preview.classList.add('hidden');
+      preview.innerText = '';
+    } else {
+      preview.classList.remove('hidden');
+      preview.innerText = `พื้นที่ที่เลือก: ${parts.join(' › ')}`;
+    }
+  },
+
+  showQuickAddWorkAreaModal(defaultGroup = '') {
+    if (!this.isAdmin()) {
+      this.showToast('เฉพาะ Admin เท่านั้นที่เพิ่มพื้นที่ย่อยได้', 'info');
+      return;
+    }
+
+    const currentSelectedGroup = defaultGroup || document.getElementById('reqWorkAreaGroup')?.value || 'PD1 Pack';
+    document.getElementById('quickWorkAreaModal')?.remove();
+
+    const modal = document.createElement('div');
+    modal.className = 'fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop';
+    modal.id = 'quickWorkAreaModal';
+
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl modal-content-animated space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h3 class="font-bold text-slate-800 text-base">เพิ่มพื้นที่ย่อยใหม่</h3>
+          <button onclick="document.getElementById('quickWorkAreaModal').remove()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+
+        <form class="space-y-3" onsubmit="App.saveQuickAddWorkArea(event)">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">กลุ่มงาน (PD1 / PD2) <span class="text-red-500">*</span></label>
+            <select id="quickSubAreaGroup" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+              <optgroup label="PD1">
+                <option value="PD1 Pack" ${currentSelectedGroup === 'PD1 Pack' ? 'selected' : ''}>PD1 Pack</option>
+                <option value="PD1 Mix" ${currentSelectedGroup === 'PD1 Mix' ? 'selected' : ''}>PD1 Mix</option>
+              </optgroup>
+              <optgroup label="PD2">
+                <option value="PD2 Pack" ${currentSelectedGroup === 'PD2 Pack' ? 'selected' : ''}>PD2 Pack</option>
+                <option value="PD2 Mix" ${currentSelectedGroup === 'PD2 Mix' ? 'selected' : ''}>PD2 Mix</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อพื้นที่ย่อย <span class="text-red-500">*</span></label>
+            <input type="text" id="quickSubAreaName" required maxlength="120" placeholder="ระบุชื่อพื้นที่ย่อยที่ต้องการเพิ่ม" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+          </div>
+
+          <div class="flex items-center justify-end gap-2 pt-2">
+            <button type="button" onclick="document.getElementById('quickWorkAreaModal').remove()" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200">
+              ยกเลิก
+            </button>
+            <button type="submit" id="quickSubAreaSaveBtn" class="px-4 py-2 text-xs font-bold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-xl shadow">
+              + บันทึกพื้นที่ย่อย
+            </button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+    setTimeout(() => document.getElementById('quickSubAreaName')?.focus(), 30);
+  },
+
+  async saveQuickAddWorkArea(e) {
+    e.preventDefault();
+    const subGroup = document.getElementById('quickSubAreaGroup')?.value;
+    const name = document.getElementById('quickSubAreaName')?.value.trim();
+    const btn = document.getElementById('quickSubAreaSaveBtn');
+    if (!subGroup || !name) return;
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'กำลังบันทึก...';
+    }
+
+    try {
+      const res = await window.ApiClient.createWorkArea({ sub_group: subGroup, name });
+      if (!res.success) {
+        this.showToast(res.message || 'ไม่สามารถเพิ่มพื้นที่ย่อยได้', 'info');
+        return;
+      }
+
+      document.getElementById('quickWorkAreaModal')?.remove();
+      this.showToast(res.message || 'เพิ่มพื้นที่ย่อยสำเร็จ', 'success');
+      await this.refreshData();
+
+      if (this.currentTab === 'request' && res.workArea) {
+        const mainSel = document.getElementById('reqWorkAreaMain');
+        if (mainSel) {
+          mainSel.value = res.workArea.main_area;
+          this.handleRequestMainAreaChange(res.workArea.main_area, res.workArea.sub_group, res.workArea.id);
+        }
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '+ บันทึกพื้นที่ย่อย';
+      }
+    }
+  },
+
   handleEquipmentSelectChange(code) {
     const preview = document.getElementById('selectedEquipmentPreview');
     if (!preview) return;
@@ -980,6 +1769,19 @@ const App = {
       return;
     }
 
+    const workAreaMain = document.getElementById('reqWorkAreaMain')?.value || '';
+    const workAreaGroup = document.getElementById('reqWorkAreaGroup')?.value || '';
+    const workAreaSubId = document.getElementById('reqWorkAreaSub')?.value || '';
+    if (!workAreaMain || !workAreaGroup) {
+      this.showToast('กรุณาเลือกพื้นที่การทำงาน (PD1 / PD2 และ Pack / Mix)', 'info');
+      return;
+    }
+    const groupSubs = this.workAreas.filter(w => w.sub_group === workAreaGroup);
+    if (groupSubs.length > 0 && !workAreaSubId) {
+      this.showToast(`กรุณาเลือกพื้นที่ย่อยใน ${workAreaGroup}`, 'info');
+      return;
+    }
+
     const energyCheckboxes = document.querySelectorAll('input[name="energyType"]:checked');
     const energies = Array.from(energyCheckboxes).map(c => c.value);
     if (energies.length === 0) {
@@ -1035,6 +1837,9 @@ const App = {
         lototo_code: code,
         equipment_name: eqName,
         target_machine_tag: tag,
+        work_area_id: workAreaSubId || null,
+        work_area_main: workAreaMain || null,
+        work_area_group: workAreaGroup || null,
         work_description: desc,
         energy_types: energies,
         start_time: new Date(startVal).toISOString(),
@@ -1104,7 +1909,14 @@ const App = {
 
     let filteredRequests = this.requests;
     if (this.activeFilter !== 'ALL') {
-      filteredRequests = this.requests.filter(r => r.approval_status === this.activeFilter);
+      filteredRequests = filteredRequests.filter(r => r.approval_status === this.activeFilter);
+    }
+    if (this.activeApprovalAreaFilter !== 'ALL') {
+      if (this.activeApprovalAreaFilter === 'PD1' || this.activeApprovalAreaFilter === 'PD2') {
+        filteredRequests = filteredRequests.filter(r => r.work_area_main === this.activeApprovalAreaFilter);
+      } else {
+        filteredRequests = filteredRequests.filter(r => r.work_area_group === this.activeApprovalAreaFilter);
+      }
     }
 
     const pendingCount = this.requests.filter(r => r.approval_status === 'PENDING').length;
@@ -1127,22 +1939,37 @@ const App = {
           </div>
         </div>
 
-        <div class="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
-          <button onclick="App.setApprovalFilter('ALL')" class="px-3 py-1.5 rounded-xl font-semibold transition ${this.activeFilter === 'ALL' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
-            ทั้งหมด (${this.requests.length})
-          </button>
-          <button onclick="App.setApprovalFilter('PENDING')" class="px-3 py-1.5 rounded-xl font-semibold transition ${this.activeFilter === 'PENDING' ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
-            ⏳ รอการอนุมัติ (${pendingCount})
-          </button>
-          <button onclick="App.setApprovalFilter('APPROVED')" class="px-3 py-1.5 rounded-xl font-semibold transition ${this.activeFilter === 'APPROVED' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
-            ✅ อนุมัติแล้ว (${this.requests.filter(r => r.approval_status === 'APPROVED').length})
-          </button>
-          <button onclick="App.setApprovalFilter('RETURNED')" class="px-3 py-1.5 rounded-xl font-semibold transition ${this.activeFilter === 'RETURNED' ? 'bg-sky-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
-            🔄 ปลดล็อก/คืนแล้ว (${this.requests.filter(r => r.approval_status === 'RETURNED').length})
-          </button>
-          <button onclick="App.setApprovalFilter('REJECTED')" class="px-3 py-1.5 rounded-xl font-semibold transition ${this.activeFilter === 'REJECTED' ? 'bg-rose-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
-            ❌ ปฏิเสธ (${this.requests.filter(r => r.approval_status === 'REJECTED').length})
-          </button>
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+            <button onclick="App.setApprovalFilter('ALL')" class="px-3 py-1.5 rounded-xl font-semibold transition shrink-0 ${this.activeFilter === 'ALL' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
+              ทั้งหมด (${this.requests.length})
+            </button>
+            <button onclick="App.setApprovalFilter('PENDING')" class="px-3 py-1.5 rounded-xl font-semibold transition shrink-0 ${this.activeFilter === 'PENDING' ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
+              ⏳ รอการอนุมัติ (${pendingCount})
+            </button>
+            <button onclick="App.setApprovalFilter('APPROVED')" class="px-3 py-1.5 rounded-xl font-semibold transition shrink-0 ${this.activeFilter === 'APPROVED' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
+              ✅ อนุมัติแล้ว (${this.requests.filter(r => r.approval_status === 'APPROVED').length})
+            </button>
+            <button onclick="App.setApprovalFilter('RETURNED')" class="px-3 py-1.5 rounded-xl font-semibold transition shrink-0 ${this.activeFilter === 'RETURNED' ? 'bg-sky-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
+              🔄 ปลดล็อก/คืนแล้ว (${this.requests.filter(r => r.approval_status === 'RETURNED').length})
+            </button>
+            <button onclick="App.setApprovalFilter('REJECTED')" class="px-3 py-1.5 rounded-xl font-semibold transition shrink-0 ${this.activeFilter === 'REJECTED' ? 'bg-rose-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
+              ❌ ปฏิเสธ (${this.requests.filter(r => r.approval_status === 'REJECTED').length})
+            </button>
+          </div>
+
+          <div class="flex items-center gap-2 text-xs shrink-0">
+            <label for="approvalAreaFilterSelect" class="text-slate-500 font-semibold">🏭 พื้นที่:</label>
+            <select id="approvalAreaFilterSelect" onchange="App.setApprovalAreaFilter(this.value)" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500">
+              <option value="ALL" ${this.activeApprovalAreaFilter === 'ALL' ? 'selected' : ''}>ทุกพื้นที่การทำงาน</option>
+              <option value="PD1" ${this.activeApprovalAreaFilter === 'PD1' ? 'selected' : ''}>PD1 (ทั้งหมด)</option>
+              <option value="PD1 Pack" ${this.activeApprovalAreaFilter === 'PD1 Pack' ? 'selected' : ''}>PD1 › PD1 Pack</option>
+              <option value="PD1 Mix" ${this.activeApprovalAreaFilter === 'PD1 Mix' ? 'selected' : ''}>PD1 › PD1 Mix</option>
+              <option value="PD2" ${this.activeApprovalAreaFilter === 'PD2' ? 'selected' : ''}>PD2 (ทั้งหมด)</option>
+              <option value="PD2 Pack" ${this.activeApprovalAreaFilter === 'PD2 Pack' ? 'selected' : ''}>PD2 › PD2 Pack</option>
+              <option value="PD2 Mix" ${this.activeApprovalAreaFilter === 'PD2 Mix' ? 'selected' : ''}>PD2 › PD2 Mix</option>
+            </select>
+          </div>
         </div>
 
         <div class="space-y-4">
@@ -1181,6 +2008,7 @@ const App = {
                       <div>👤 ผู้ขอ: <strong class="text-slate-800">${escapeHtml(req.name)}</strong></div>
                       <div>💼 ตำแหน่ง: <span class="text-slate-700">${escapeHtml(req.position)}</span></div>
                       <div>📍 พื้นที่รับผิดชอบ: <span class="text-slate-700">${escapeHtml(req.responsible_area)}</span></div>
+                      ${req.work_area_label ? `<div>🏭 พื้นที่การทำงาน: <strong class="text-amber-800">${escapeHtml(req.work_area_label)}</strong></div>` : ''}
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2 pt-1 text-xs">
@@ -1279,6 +2107,12 @@ const App = {
 
   setApprovalFilter(filter) {
     this.activeFilter = filter;
+    const container = document.getElementById('mainContent');
+    if (container) this.renderApprovalsPage(container);
+  },
+
+  setApprovalAreaFilter(areaFilter) {
+    this.activeApprovalAreaFilter = areaFilter || 'ALL';
     const container = document.getElementById('mainContent');
     if (container) this.renderApprovalsPage(container);
   },
@@ -1646,6 +2480,7 @@ const App = {
           <div>ผู้ขอยืม: <strong>${escapeHtml(req.name)}</strong> (${escapeHtml(req.position)})</div>
           <div>อุปกรณ์: <strong>${escapeHtml(req.lototo_code)}</strong> - ${escapeHtml(req.equipment_name)}</div>
           <div>เครื่องจักร: <strong>${escapeHtml(req.target_machine_tag)}</strong></div>
+          ${req.work_area_label ? `<div>พื้นที่การทำงาน: <strong class="text-amber-800">${escapeHtml(req.work_area_label)}</strong></div>` : ''}
         </div>
 
         <div>
@@ -1843,6 +2678,7 @@ const App = {
           <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1">
             <div class="font-bold text-sm text-slate-800">ข้อมูลอุปกรณ์ LOTOTO & เครื่องจักร</div>
             <div>รหัส LOTOTO: <strong class="font-mono text-amber-700">${escapeHtml(req.lototo_code)}</strong> (${escapeHtml(req.equipment_name)})</div>
+            <div>พื้นที่การทำงาน: <strong>${escapeHtml(req.work_area_label || '-')}</strong></div>
             <div>เครื่องจักร / จุดติดตั้ง: <strong>${escapeHtml(req.target_machine_tag)}</strong></div>
             <div>รายละเอียดงาน: <strong>${escapeHtml(req.work_description)}</strong></div>
             <div>ชนิดพลังงานอันตราย: <strong>${escapeHtml(Array.isArray(req.energy_types) ? req.energy_types.join(', ') : req.energy_types)}</strong></div>
@@ -1974,7 +2810,8 @@ const App = {
 
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่รับผิดชอบ (Responsible Area) <span class="text-red-500">*</span></label>
-            <input type="text" id="newUserArea" required placeholder="เช่น แผนก Utilities, สายการผลิต 1" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+            <input type="text" id="newUserArea" list="newUserAreaSuggestions" required placeholder="เช่น PD1 / PD1 Pack, แผนก Utilities" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+            ${this.renderWorkAreaDatalistHtml('newUserAreaSuggestions')}
           </div>
 
           <div class="grid grid-cols-2 gap-2">
@@ -2063,7 +2900,8 @@ const App = {
 
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่รับผิดชอบ (Responsible Area)</label>
-            <input type="text" id="editUserArea" required value="${escapeHtml(user.responsible_area)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+            <input type="text" id="editUserArea" list="editUserAreaSuggestions" required value="${escapeHtml(user.responsible_area)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+            ${this.renderWorkAreaDatalistHtml('editUserAreaSuggestions')}
           </div>
 
           <div class="grid grid-cols-2 gap-2">
@@ -2184,7 +3022,8 @@ const App = {
 
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">ตู้ / จุดจัดเก็บประจำสถานี <span class="text-red-500">*</span></label>
-            <input type="text" id="newEqStorage" required placeholder="เช่น ตู้ LOTO Station A (โซน Boiler)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+            <input type="text" id="newEqStorage" list="newEqStorageSuggestions" required placeholder="เช่น ตู้ LOTO Station PD1 Pack" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+            ${this.renderWorkAreaDatalistHtml('newEqStorageSuggestions')}
           </div>
 
           <div class="flex items-center justify-end gap-2 pt-3">

@@ -37,6 +37,7 @@ class InMemorySqlDbDouble {
     this.isConfigured = true;
     this.users = [];
     this.equipment = [];
+    this.workAreas = [];
     this.requests = [];
     this.history = [];
   }
@@ -128,6 +129,38 @@ class InMemorySqlDbDouble {
     };
     this.equipment.push(record);
     return this.findEquipmentByCode(record.lototo_code);
+  }
+
+  async listWorkAreas() {
+    return [...this.workAreas].sort((a, b) =>
+      `${a.main_area}|${a.sub_group}|${a.name}`.localeCompare(`${b.main_area}|${b.sub_group}|${b.name}`)
+    );
+  }
+
+  async findWorkAreaById(id) {
+    const found = this.workAreas.find(w => w.id === id);
+    return found ? { ...found } : null;
+  }
+
+  async findWorkAreaByGroupAndName(subGroup, name) {
+    const found = this.workAreas.find(
+      w => w.sub_group === subGroup && w.name.toLowerCase() === String(name).toLowerCase()
+    );
+    return found ? { ...found } : null;
+  }
+
+  async createWorkArea(areaObj) {
+    const now = new Date().toISOString();
+    const record = { ...areaObj, created_at: now, updated_at: now };
+    this.workAreas.push(record);
+    return { ...record };
+  }
+
+  async deleteWorkArea(id) {
+    const idx = this.workAreas.findIndex(w => w.id === id);
+    if (idx === -1) return null;
+    const [removed] = this.workAreas.splice(idx, 1);
+    return { ...removed };
   }
 
   async listRequests() {
@@ -505,4 +538,156 @@ test('Full-stack API lifecycle: initial setup, RBAC, dual-sign verification, Blo
   const missingApi = await jsonFetch(`${baseUrl}/api/does-not-exist`);
   assert.equal(missingApi.status, 404);
   assert.equal(missingApi.data.success, false);
+});
+
+test('Work areas API: PD1/PD2 hierarchy, Pack/Mix groups, add/delete sub-areas, RBAC, and request snapshot', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => server.close());
+
+  const adminSetup = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'area_admin',
+      password: 'StrongPassword123',
+      name: 'Admin Area',
+      position: 'SHE Lead',
+      responsible_area: 'PD1'
+    }
+  });
+  assert.equal(adminSetup.status, 201);
+  const adminToken = adminSetup.data.token;
+
+  const opReg = await jsonFetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    body: {
+      username: 'area_operator',
+      password: 'TechPassword123',
+      name: 'Operator Area',
+      position: 'Technician',
+      responsible_area: 'PD1 Pack'
+    }
+  });
+  assert.equal(opReg.status, 201);
+  const operatorToken = opReg.data.token;
+
+  // 1. Initial hierarchy has PD1 (PD1 Pack, PD1 Mix) and PD2 (PD2 Pack, PD2 Mix) with 0 sub-areas
+  const initialAreas = await jsonFetch(`${baseUrl}/api/work-areas`, {
+    headers: { Authorization: `Bearer ${operatorToken}` }
+  });
+  assert.equal(initialAreas.status, 200);
+  assert.deepEqual(
+    initialAreas.data.hierarchy.map(m => m.code),
+    ['PD1', 'PD2']
+  );
+  assert.deepEqual(
+    initialAreas.data.hierarchy[0].groups.map(g => g.code),
+    ['PD1 Pack', 'PD1 Mix']
+  );
+  assert.deepEqual(
+    initialAreas.data.hierarchy[1].groups.map(g => g.code),
+    ['PD2 Pack', 'PD2 Mix']
+  );
+  assert.equal(initialAreas.data.workAreas.length, 0);
+
+  // 2. OPERATOR cannot add sub-areas
+  const opCreate = await jsonFetch(`${baseUrl}/api/work-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${operatorToken}` },
+    body: { sub_group: 'PD1 Pack', name: 'Line 1' }
+  });
+  assert.equal(opCreate.status, 403);
+
+  // 3. Invalid sub_group or mismatched main_area rejected with 400
+  const invalidGroup = await jsonFetch(`${baseUrl}/api/work-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { sub_group: 'PD3 Pack', name: 'Line 1' }
+  });
+  assert.equal(invalidGroup.status, 400);
+
+  const mismatchedMain = await jsonFetch(`${baseUrl}/api/work-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { main_area: 'PD2', sub_group: 'PD1 Pack', name: 'Line 1' }
+  });
+  assert.equal(mismatchedMain.status, 400);
+
+  // 4. ADMIN adds sub-areas; duplicate in same group fails with 409, same name in another group succeeds
+  const addPd1Pack = await jsonFetch(`${baseUrl}/api/work-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { sub_group: 'PD1 Pack', name: 'Line 1' }
+  });
+  assert.equal(addPd1Pack.status, 201);
+  assert.equal(addPd1Pack.data.workArea.main_area, 'PD1');
+  assert.equal(addPd1Pack.data.workArea.sub_group, 'PD1 Pack');
+  const pd1PackSubId = addPd1Pack.data.workArea.id;
+
+  const dupSameGroup = await jsonFetch(`${baseUrl}/api/work-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { sub_group: 'PD1 Pack', name: 'line 1' }
+  });
+  assert.equal(dupSameGroup.status, 409);
+
+  const addPd2Mix = await jsonFetch(`${baseUrl}/api/work-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { sub_group: 'PD2 Mix', name: 'Line 1' }
+  });
+  assert.equal(addPd2Mix.status, 201);
+  assert.equal(addPd2Mix.data.workArea.main_area, 'PD2');
+
+  // 5. Request created with work_area_id stores full hierarchy snapshot
+  const addEq = await jsonFetch(`${baseUrl}/api/equipment`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { lototo_code: 'LOTO-WA-01', name: 'Padlock WA', category: 'Padlock', storage_location: 'PD1 / PD1 Pack' }
+  });
+  assert.equal(addEq.status, 201);
+
+  const reqWithArea = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${operatorToken}` },
+    body: {
+      lototo_code: 'LOTO-WA-01',
+      target_machine_tag: 'PACK-M01',
+      work_area_id: pd1PackSubId,
+      work_description: 'Conveyor belt inspection',
+      energy_types: ['Electrical'],
+      start_time: '2026-12-15T08:00:00Z',
+      expected_end_time: '2026-12-15T10:00:00Z',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(reqWithArea.status, 201);
+  assert.equal(reqWithArea.data.request.work_area_main, 'PD1');
+  assert.equal(reqWithArea.data.request.work_area_group, 'PD1 Pack');
+  assert.equal(reqWithArea.data.request.work_area_sub, 'Line 1');
+  assert.equal(reqWithArea.data.request.work_area_label, 'PD1 / PD1 Pack / Line 1');
+
+  // 6. OPERATOR cannot delete; ADMIN can delete; request snapshot remains intact
+  const opDel = await jsonFetch(`${baseUrl}/api/work-areas/${encodeURIComponent(pd1PackSubId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${operatorToken}` }
+  });
+  assert.equal(opDel.status, 403);
+
+  const adminDel = await jsonFetch(`${baseUrl}/api/work-areas/${encodeURIComponent(pd1PackSubId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(adminDel.status, 200);
+
+  const delMissing = await jsonFetch(`${baseUrl}/api/work-areas/${encodeURIComponent(pd1PackSubId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delMissing.status, 404);
+
+  const reqListAfterDel = await jsonFetch(`${baseUrl}/api/requests`, {
+    headers: { Authorization: `Bearer ${operatorToken}` }
+  });
+  assert.equal(reqListAfterDel.status, 200);
+  assert.equal(reqListAfterDel.data.requests[0].work_area_label, 'PD1 / PD1 Pack / Line 1');
 });

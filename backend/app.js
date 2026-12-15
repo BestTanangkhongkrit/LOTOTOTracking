@@ -15,6 +15,51 @@ const ALLOWED_ROLES = new Set(['OPERATOR', 'ADMIN']);
 const ALLOWED_USER_STATUS = new Set(['ACTIVE', 'INACTIVE', 'SUSPENDED']);
 const ALLOWED_ACTIONS = new Set(['APPROVE', 'REJECT', 'RETURN']);
 
+const WORK_AREA_HIERARCHY = [
+  {
+    code: 'PD1',
+    label: 'PD1',
+    groups: [
+      { code: 'PD1 Pack', label: 'PD1 Pack', main_area: 'PD1' },
+      { code: 'PD1 Mix', label: 'PD1 Mix', main_area: 'PD1' }
+    ]
+  },
+  {
+    code: 'PD2',
+    label: 'PD2',
+    groups: [
+      { code: 'PD2 Pack', label: 'PD2 Pack', main_area: 'PD2' },
+      { code: 'PD2 Mix', label: 'PD2 Mix', main_area: 'PD2' }
+    ]
+  }
+];
+
+const WORK_AREA_GROUP_MAP = new Map([
+  ['PD1 Pack', 'PD1'],
+  ['PD1 Mix', 'PD1'],
+  ['PD2 Pack', 'PD2'],
+  ['PD2 Mix', 'PD2']
+]);
+
+const ALLOWED_MAIN_AREAS = new Set(['PD1', 'PD2']);
+
+function buildWorkAreaHierarchy(workAreas = []) {
+  return WORK_AREA_HIERARCHY.map(main => ({
+    code: main.code,
+    label: main.label,
+    groups: main.groups.map(group => ({
+      code: group.code,
+      label: group.label,
+      main_area: group.main_area,
+      sub_areas: workAreas.filter(w => w.sub_group === group.code)
+    }))
+  }));
+}
+
+function formatWorkAreaLabel(mainArea, subGroup, subName) {
+  return [mainArea, subGroup, subName].filter(Boolean).join(' / ') || null;
+}
+
 function asyncHandler(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 }
@@ -491,6 +536,120 @@ function createApp({ config, db, storage }) {
     })
   );
 
+  // 9.5 Work Areas (PD1 / PD2 -> PD1 Pack, PD1 Mix, PD2 Pack, PD2 Mix -> User-managed Sub-Areas)
+  app.get(
+    '/api/work-areas',
+    ensureAuthAndDbReady,
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const workAreas = await db.listWorkAreas();
+      res.json({
+        success: true,
+        hierarchy: buildWorkAreaHierarchy(workAreas),
+        workAreas
+      });
+    })
+  );
+
+  app.post(
+    '/api/work-areas',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const subGroup = sanitizeText(req.body.sub_group, 50);
+      const requestedMainArea = sanitizeText(req.body.main_area, 20);
+      const name = sanitizeText(req.body.name, 120);
+      const description = sanitizeText(req.body.description, 255) || null;
+
+      if (!WORK_AREA_GROUP_MAP.has(subGroup)) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณาเลือกกลุ่มงานให้ถูกต้อง (PD1 Pack, PD1 Mix, PD2 Pack หรือ PD2 Mix)'
+        });
+      }
+
+      const resolvedMainArea = WORK_AREA_GROUP_MAP.get(subGroup);
+      if (requestedMainArea && requestedMainArea !== resolvedMainArea) {
+        return res.status(400).json({
+          success: false,
+          message: 'กลุ่มงานที่เลือกไม่สอดคล้องกับหัวข้อหลัก (PD1 / PD2)'
+        });
+      }
+
+      if (!name) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณาระบุชื่อพื้นที่ย่อย'
+        });
+      }
+
+      const existing = await db.findWorkAreaByGroupAndName(subGroup, name);
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          message: `พื้นที่ย่อย "${name}" มีอยู่ใน ${subGroup} แล้ว`
+        });
+      }
+
+      try {
+        const created = await db.createWorkArea({
+          id: `WA-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+          main_area: resolvedMainArea,
+          sub_group: subGroup,
+          name,
+          description,
+          created_by: req.user.id,
+          created_by_name: req.user.name
+        });
+
+        return res.status(201).json({
+          success: true,
+          workArea: created,
+          message: `เพิ่มพื้นที่ย่อย "${created.name}" ใน ${created.sub_group} สำเร็จ`
+        });
+      } catch (err) {
+        if (err && (err.number === 2601 || err.number === 2627)) {
+          return res.status(409).json({
+            success: false,
+            message: `พื้นที่ย่อย "${name}" มีอยู่ใน ${subGroup} แล้ว`
+          });
+        }
+        throw err;
+      }
+    })
+  );
+
+  app.delete(
+    '/api/work-areas/:id',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = sanitizeText(req.params.id, 50);
+      if (!id) {
+        return res.status(400).json({
+          success: false,
+          message: 'รหัสพื้นที่ย่อยไม่ถูกต้อง'
+        });
+      }
+
+      const deleted = await db.deleteWorkArea(id);
+      if (!deleted) {
+        return res.status(404).json({
+          success: false,
+          message: 'ไม่พบพื้นที่ย่อยที่ต้องการลบ'
+        });
+      }
+
+      return res.json({
+        success: true,
+        deleted,
+        message: `ลบพื้นที่ย่อย "${deleted.name}" เรียบร้อยแล้ว`
+      });
+    })
+  );
+
   // 10. Approval Requests
   app.get(
     '/api/requests',
@@ -524,6 +683,9 @@ function createApp({ config, db, storage }) {
       const lototoCode = sanitizeText(body.lototo_code, 50);
       const targetMachineTag = sanitizeText(body.target_machine_tag, 100);
       const workDescription = sanitizeText(body.work_description, 1000);
+      const reqWorkAreaId = sanitizeText(body.work_area_id, 50) || null;
+      const reqWorkAreaGroup = sanitizeText(body.work_area_group, 50) || null;
+      const reqWorkAreaMain = sanitizeText(body.work_area_main, 20) || null;
       const energyTypes = Array.isArray(body.energy_types)
         ? body.energy_types.map(e => sanitizeText(e, 50)).filter(Boolean)
         : [];
@@ -574,6 +736,47 @@ function createApp({ config, db, storage }) {
           success: false,
           message: `อุปกรณ์ ${lototoCode} ไม่พร้อมใช้งานในขณะนี้ (สถานะ: ${eq.equipment_status})`
         });
+      }
+
+      // Resolve optional Work Area selection (PD1 / PD2 -> Pack / Mix -> Sub-Area)
+      let workAreaId = null;
+      let workAreaMain = null;
+      let workAreaGroup = null;
+      let workAreaSub = null;
+      let workAreaLabel = null;
+
+      if (reqWorkAreaId) {
+        const foundArea = await db.findWorkAreaById(reqWorkAreaId);
+        if (!foundArea) {
+          return res.status(400).json({
+            success: false,
+            message: 'ไม่พบพื้นที่ย่อยที่เลือกในระบบ กรุณารีเฟรชและเลือกใหม่'
+          });
+        }
+        workAreaId = foundArea.id;
+        workAreaMain = foundArea.main_area;
+        workAreaGroup = foundArea.sub_group;
+        workAreaSub = foundArea.name;
+        workAreaLabel = formatWorkAreaLabel(workAreaMain, workAreaGroup, workAreaSub);
+      } else if (reqWorkAreaGroup) {
+        if (!WORK_AREA_GROUP_MAP.has(reqWorkAreaGroup)) {
+          return res.status(400).json({
+            success: false,
+            message: 'กลุ่มพื้นที่การทำงานไม่ถูกต้อง (PD1 Pack, PD1 Mix, PD2 Pack, PD2 Mix)'
+          });
+        }
+        workAreaMain = WORK_AREA_GROUP_MAP.get(reqWorkAreaGroup);
+        workAreaGroup = reqWorkAreaGroup;
+        workAreaLabel = formatWorkAreaLabel(workAreaMain, workAreaGroup, null);
+      } else if (reqWorkAreaMain) {
+        if (!ALLOWED_MAIN_AREAS.has(reqWorkAreaMain)) {
+          return res.status(400).json({
+            success: false,
+            message: 'หัวข้อพื้นที่การทำงานหลักไม่ถูกต้อง (PD1 หรือ PD2)'
+          });
+        }
+        workAreaMain = reqWorkAreaMain;
+        workAreaLabel = workAreaMain;
       }
 
       // Check on-site dual signature pre-approval
@@ -688,6 +891,11 @@ function createApp({ config, db, storage }) {
           lototo_code: eq.lototo_code,
           equipment_name: eq.name,
           target_machine_tag: targetMachineTag,
+          work_area_id: workAreaId,
+          work_area_main: workAreaMain,
+          work_area_group: workAreaGroup,
+          work_area_sub: workAreaSub,
+          work_area_label: workAreaLabel,
           work_description: workDescription,
           energy_types: energyTypes,
           start_time: new Date(startTime).toISOString(),

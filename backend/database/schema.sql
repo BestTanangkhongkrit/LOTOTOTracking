@@ -60,6 +60,11 @@ BEGIN
         lototo_code NVARCHAR(50) NOT NULL,
         equipment_name NVARCHAR(120) NOT NULL,
         target_machine_tag NVARCHAR(100) NOT NULL,
+        work_area_id NVARCHAR(50) NULL,
+        work_area_main NVARCHAR(20) NULL,
+        work_area_group NVARCHAR(50) NULL,
+        work_area_sub NVARCHAR(120) NULL,
+        work_area_label NVARCHAR(255) NULL,
         work_description NVARCHAR(1000) NOT NULL,
         energy_types NVARCHAR(255) NOT NULL,
         start_time DATETIME2 NOT NULL,
@@ -105,8 +110,51 @@ BEGIN
     ALTER TABLE dbo.ApprovalRequests ADD return_receiver_name NVARCHAR(100) NULL;
 END;
 
+IF COL_LENGTH('dbo.ApprovalRequests', 'work_area_id') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD work_area_id NVARCHAR(50) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'work_area_main') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD work_area_main NVARCHAR(20) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'work_area_group') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD work_area_group NVARCHAR(50) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'work_area_sub') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD work_area_sub NVARCHAR(120) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'work_area_label') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD work_area_label NVARCHAR(255) NULL;
+END;
+
 -- ------------------------------------------------------------------------------
--- 4. Table: ApprovalHistory (Audit Log)
+-- 4. Table: WorkAreas (PD1/PD2 -> PD1 Pack, PD1 Mix, PD2 Pack, PD2 Mix -> Sub-Areas)
+-- ------------------------------------------------------------------------------
+IF OBJECT_ID('dbo.WorkAreas', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.WorkAreas (
+        id NVARCHAR(50) PRIMARY KEY,
+        main_area NVARCHAR(20) NOT NULL,      -- 'PD1', 'PD2'
+        sub_group NVARCHAR(50) NOT NULL,      -- 'PD1 Pack', 'PD1 Mix', 'PD2 Pack', 'PD2 Mix'
+        name NVARCHAR(120) NOT NULL,          -- User-managed sub-area name
+        description NVARCHAR(255) NULL,
+        created_by NVARCHAR(50) NULL,
+        created_by_name NVARCHAR(100) NULL,
+        created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+        updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+END;
+
+-- ------------------------------------------------------------------------------
+-- 5. Table: ApprovalHistory (Audit Log)
 -- ------------------------------------------------------------------------------
 IF OBJECT_ID('dbo.ApprovalHistory', 'U') IS NULL
 BEGIN
@@ -147,3 +195,18 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Requests_CreatedAt' AN
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_History_RequestId' AND object_id = OBJECT_ID('dbo.ApprovalHistory'))
     CREATE INDEX IX_History_RequestId ON dbo.ApprovalHistory(request_id, timestamp);
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_WorkAreas_MainGroup' AND object_id = OBJECT_ID('dbo.WorkAreas'))
+BEGIN
+    EXEC(N'CREATE INDEX IX_WorkAreas_MainGroup ON dbo.WorkAreas(main_area, sub_group, name)');
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_WorkAreas_GroupName' AND object_id = OBJECT_ID('dbo.WorkAreas'))
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX UX_WorkAreas_GroupName ON dbo.WorkAreas(sub_group, name)');
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Requests_WorkAreaGroup' AND object_id = OBJECT_ID('dbo.ApprovalRequests'))
+BEGIN
+    EXEC(N'CREATE INDEX IX_Requests_WorkAreaGroup ON dbo.ApprovalRequests(work_area_main, work_area_group)');
+END;

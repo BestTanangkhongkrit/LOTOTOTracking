@@ -168,6 +168,28 @@ const ApiClient = {
     });
   },
 
+  async getWorkAreas() {
+    const data = await this.request('/work-areas');
+    if (!data.success) throw new Error(data.message || 'ไม่สามารถโหลดข้อมูลพื้นที่การทำงานได้');
+    return {
+      hierarchy: data.hierarchy || [],
+      workAreas: data.workAreas || []
+    };
+  },
+
+  async createWorkArea(areaData) {
+    return this.request('/work-areas', {
+      method: 'POST',
+      body: areaData
+    });
+  },
+
+  async deleteWorkArea(id) {
+    return this.request(`/work-areas/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+  },
+
   async getRequests() {
     const data = await this.request('/requests');
     if (!data.success) throw new Error(data.message || 'ไม่สามารถโหลดรายการคำขอได้');
