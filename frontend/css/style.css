@@ -1,0 +1,121 @@
+/* 
+ * LOTOTO Safety Management Web Application - Custom CSS 
+ * Industrial Safety Theme (Safety Navy, High-Vis Amber, Alert Rose, Emerald Safety)
+ */
+
+:root {
+  --color-primary: #0f172a;
+  --color-accent: #f59e0b;
+  --color-success: #10b981;
+  --color-danger: #ef4444;
+  --color-warning: #f59e0b;
+  --color-info: #0284c7;
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Mobile-first bottom navigation */
+.mobile-bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid #e2e8f0;
+  box-shadow: 0 -4px 6px -1px rgba(0, 0, 0, 0.05);
+}
+
+@media (min-width: 768px) {
+  .mobile-bottom-nav {
+    display: none !important;
+  }
+}
+
+/* Mobile padding offset so bottom bar doesn't obscure content */
+@media (max-width: 767px) {
+  .mobile-pb-safe {
+    padding-bottom: 5.5rem !important;
+  }
+}
+
+/* Touch-friendly card hover animations */
+.lototo-card {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.lototo-card:active {
+  transform: scale(0.98);
+}
+@media (min-width: 768px) {
+  .lototo-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.07), 0 4px 6px -2px rgba(0, 0, 0, 0.04);
+  }
+}
+
+/* Industrial Danger Stripes for High-Risk & LOTO badges */
+.danger-stripes {
+  background: repeating-linear-gradient(
+    45deg,
+    #fef2f2,
+    #fef2f2 10px,
+    #fee2e2 10px,
+    #fee2e2 20px
+  );
+}
+
+.warning-stripes {
+  background: repeating-linear-gradient(
+    45deg,
+    #fffbeb,
+    #fffbeb 10px,
+    #fef3c7 10px,
+    #fef3c7 20px
+  );
+}
+
+/* Modal animation */
+.modal-backdrop {
+  background-color: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(4px);
+  animation: fadeIn 0.2s ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideUp {
+  from { transform: translateY(20px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.modal-content-animated {
+  animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Badge pulse animation for pending approvals */
+@keyframes pulseGlow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.animate-pulse-glow {
+  animation: pulseGlow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}

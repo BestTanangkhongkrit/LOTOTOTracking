@@ -1,0 +1,85 @@
+{
+  "users": [
+    {
+      "id": "USR-001",
+      "username": "somchai_op",
+      "password_hash": "pass1234",
+      "name": "สมชาย มั่นคง",
+      "position": "ช่างซ่อมบำรุงเครื่องกลอาวุโส",
+      "responsible_area": "แผนกซ่อมบำรุง (Maintenance Team A)",
+      "role": "OPERATOR",
+      "phone": "081-234-5678",
+      "email": "somchai.m@factory.co.th",
+      "status": "ACTIVE",
+      "created_at": "2026-11-20T08:00:00Z"
+    },
+    {
+      "id": "USR-002",
+      "username": "wichai_sup",
+      "password_hash": "pass1234",
+      "name": "วิชัย เลิศวิริยะ",
+      "position": "หัวหน้างาน (แผนกวิศวกรรมการผลิต)",
+      "responsible_area": "สายการผลิต 1 (Production Line 1)",
+      "role": "ADMIN",
+      "phone": "082-345-6789",
+      "email": "wichai.l@factory.co.th",
+      "status": "ACTIVE",
+      "created_at": "2026-11-20T08:00:00Z"
+    },
+    {
+      "id": "USR-003",
+      "username": "narong_safety",
+      "password_hash": "pass1234",
+      "name": "ณรงค์ ปลอดภัย",
+      "position": "เจ้าหน้าที่ความปลอดภัยในการทำงาน SHE",
+      "responsible_area": "ฝ่ายความปลอดภัยและสิ่งแวดล้อม (SHE Dept)",
+      "role": "ADMIN",
+      "phone": "083-456-7890",
+      "email": "narong.s@factory.co.th",
+      "status": "ACTIVE",
+      "created_at": "2026-11-20T08:00:00Z"
+    },
+    {
+      "id": "USR-004",
+      "username": "admin_sys",
+      "password_hash": "admin1234",
+      "name": "กิตติศักดิ์ พัฒนกิจ",
+      "position": "เจ้าของพื้นที่ (ผู้จัดการฝ่ายพื้นที่ปฏิบัติงาน)",
+      "responsible_area": "พื้นที่สายการผลิตและห้อง Boiler",
+      "role": "ADMIN",
+      "phone": "089-999-8888",
+      "email": "admin.sys@factory.co.th",
+      "status": "ACTIVE",
+      "created_at": "2026-11-20T08:00:00Z"
+    }
+  ],
+  "equipment": [],
+  "requests": [
+    {
+      "id": "REQ-001",
+      "request_number": "REQ-202611-001",
+      "requester_id": "USR-001",
+      "name": "สมชาย มั่นคง",
+      "position": "ช่างซ่อมบำรุงเครื่องกลอาวุโส",
+      "responsible_area": "แผนกซ่อมบำรุง (Maintenance Team A)",
+      "lototo_code": "LOTO-PAD-02",
+      "equipment_name": "Safety Padlock แม่กุญแจความปลอดภัย สีแดง #02",
+      "target_machine_tag": "PUMP-P101A (Slurry Feed Pump)",
+      "work_description": "เปลี่ยนตลับลูกปืน (Mechanical Bearing Replacement) และโอริงกันรั่วซึมปั๊มลำเลียงสารละลาย",
+      "energy_types": ["Electrical", "Hydraulic"],
+      "start_time": "2026-11-23T08:00:00Z",
+      "expected_end_time": "2026-11-23T14:00:00Z",
+      "estimated_duration_hours": 6.0,
+      "risk_score": 45,
+      "risk_level": "MEDIUM",
+      "isolation_photo_url": "https://stglototoprod.blob.core.windows.net/lototo-isolation-photos/pump_isolation_sample.jpg",
+      "approval_status": "PENDING",
+      "approver_id": null,
+      "approver_name": null,
+      "approver_comment": null,
+      "approved_at": null,
+      "actual_return_time": null,
+      "created_at": "2026-11-23T07:15:00Z"
+    }
+  ]
+}
