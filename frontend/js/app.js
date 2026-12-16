@@ -1222,7 +1222,6 @@ const App = {
           <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h1 class="text-xl md:text-2xl font-bold tracking-tight">ระบบบริหารจัดการความปลอดภัย LOTOTO</h1>
-              <p class="text-xs text-slate-300 mt-1">ผู้ใช้งานปัจจุบัน: ${escapeHtml(this.currentUser.name)} (${escapeHtml(this.currentUser.position)})</p>
             </div>
             <div class="flex items-center gap-2">
               <button onclick="App.navigateTo('request')" class="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl shadow-lg transition flex items-center gap-2 text-sm">
