@@ -190,6 +190,25 @@ const ApiClient = {
     });
   },
 
+  async getPositions() {
+    const data = await this.request('/positions', { auth: false });
+    if (!data.success) return [];
+    return data.positions || [];
+  },
+
+  async createPosition(name) {
+    return this.request('/positions', {
+      method: 'POST',
+      body: { name }
+    });
+  },
+
+  async deletePosition(id) {
+    return this.request(`/positions/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+  },
+
   async getRequests() {
     const data = await this.request('/requests');
     if (!data.success) throw new Error(data.message || 'ไม่สามารถโหลดรายการคำขอได้');

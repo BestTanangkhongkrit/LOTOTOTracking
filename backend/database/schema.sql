@@ -182,6 +182,28 @@ BEGIN
 END;
 
 -- ------------------------------------------------------------------------------
+-- 6. Table: Positions (Managed User / Requester Positions)
+-- ------------------------------------------------------------------------------
+IF OBJECT_ID('dbo.Positions', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Positions (
+        id NVARCHAR(50) PRIMARY KEY,
+        name NVARCHAR(100) NOT NULL,
+        created_by NVARCHAR(50) NULL,
+        created_by_name NVARCHAR(100) NULL,
+        created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+        updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+
+    EXEC(N'
+        INSERT INTO dbo.Positions (id, name, created_by_name)
+        VALUES
+            (N''POS-DEFAULT-1'', N''ช่างซ่อมบำรุง'', N''System''),
+            (N''POS-DEFAULT-2'', N''พนักงานควบคุมเครื่องจักร'', N''System'');
+    ');
+END;
+
+-- ------------------------------------------------------------------------------
 -- Indexes
 -- ------------------------------------------------------------------------------
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Users_Username' AND object_id = OBJECT_ID('dbo.Users'))
@@ -221,4 +243,9 @@ END;
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Requests_WorkAreaGroup' AND object_id = OBJECT_ID('dbo.ApprovalRequests'))
 BEGIN
     EXEC(N'CREATE INDEX IX_Requests_WorkAreaGroup ON dbo.ApprovalRequests(work_area_main, work_area_group)');
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_Positions_Name' AND object_id = OBJECT_ID('dbo.Positions'))
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX UX_Positions_Name ON dbo.Positions(name)');
 END;

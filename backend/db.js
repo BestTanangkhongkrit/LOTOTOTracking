@@ -138,6 +138,18 @@ function mapWorkAreaRow(row) {
   };
 }
 
+function mapPositionRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    created_by: row.created_by || null,
+    created_by_name: row.created_by_name || null,
+    created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
+    updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null
+  };
+}
+
 class DatabaseService {
   constructor(sqlConfig) {
     this.sqlConfig = sqlConfig;
@@ -473,6 +485,68 @@ class DatabaseService {
       .request()
       .input('id', sql.NVarChar(50), id)
       .query('DELETE FROM dbo.WorkAreas WHERE id = @id');
+    if (!res.rowsAffected[0]) return null;
+    return existing;
+  }
+
+  async listPositions() {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .query(`
+        SELECT *
+        FROM dbo.Positions
+        ORDER BY created_at ASC, name ASC
+      `);
+    return res.recordset.map(mapPositionRow);
+  }
+
+  async findPositionById(id) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .query('SELECT * FROM dbo.Positions WHERE id = @id');
+    return mapPositionRow(res.recordset[0]);
+  }
+
+  async findPositionByName(name) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('name', sql.NVarChar(100), name)
+      .query('SELECT * FROM dbo.Positions WHERE LOWER(name) = LOWER(@name)');
+    return mapPositionRow(res.recordset[0]);
+  }
+
+  async createPosition(posObj) {
+    const pool = await this.getPool();
+    const now = new Date();
+    await pool
+      .request()
+      .input('id', sql.NVarChar(50), posObj.id)
+      .input('name', sql.NVarChar(100), posObj.name)
+      .input('created_by', sql.NVarChar(50), posObj.created_by || null)
+      .input('created_by_name', sql.NVarChar(100), posObj.created_by_name || null)
+      .input('now', sql.DateTime2, now)
+      .query(`
+        INSERT INTO dbo.Positions (
+          id, name, created_by, created_by_name, created_at, updated_at
+        ) VALUES (
+          @id, @name, @created_by, @created_by_name, @now, @now
+        )
+      `);
+    return this.findPositionById(posObj.id);
+  }
+
+  async deletePosition(id) {
+    const existing = await this.findPositionById(id);
+    if (!existing) return null;
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .query('DELETE FROM dbo.Positions WHERE id = @id');
     if (!res.rowsAffected[0]) return null;
     return existing;
   }

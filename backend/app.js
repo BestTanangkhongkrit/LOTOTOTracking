@@ -747,6 +747,100 @@ function createApp({ config, db, storage }) {
     })
   );
 
+  // 9.6 Managed Positions (Default: ช่างซ่อมบำรุง, พนักงานควบคุมเครื่องจักร + Admin add/delete)
+  app.get(
+    '/api/positions',
+    ensureAuthAndDbReady,
+    asyncHandler(async (req, res) => {
+      const positions = await db.listPositions();
+      res.json({
+        success: true,
+        positions: positions.map(p => ({
+          id: p.id,
+          name: p.name,
+          created_at: p.created_at
+        }))
+      });
+    })
+  );
+
+  app.post(
+    '/api/positions',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const name = sanitizeText(req.body.name, 100);
+      if (!name) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณาระบุชื่อตำแหน่ง'
+        });
+      }
+
+      const existing = await db.findPositionByName(name);
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          message: `ตำแหน่ง "${name}" มีอยู่ในระบบแล้ว`
+        });
+      }
+
+      try {
+        const created = await db.createPosition({
+          id: `POS-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+          name,
+          created_by: req.user.id,
+          created_by_name: req.user.name
+        });
+
+        return res.status(201).json({
+          success: true,
+          position: created,
+          message: `เพิ่มตำแหน่ง "${created.name}" สำเร็จ`
+        });
+      } catch (err) {
+        if (err && (err.number === 2601 || err.number === 2627)) {
+          return res.status(409).json({
+            success: false,
+            message: `ตำแหน่ง "${name}" มีอยู่ในระบบแล้ว`
+          });
+        }
+        throw err;
+      }
+    })
+  );
+
+  app.delete(
+    '/api/positions/:id',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = sanitizeText(req.params.id, 50);
+      if (!id) {
+        return res.status(400).json({
+          success: false,
+          message: 'รหัสตำแหน่งไม่ถูกต้อง'
+        });
+      }
+
+      const deleted = await db.deletePosition(id);
+      if (!deleted) {
+        return res.status(404).json({
+          success: false,
+          message: 'ไม่พบตำแหน่งที่ต้องการลบ'
+        });
+      }
+
+      return res.json({
+        success: true,
+        deleted,
+        message: `ลบตำแหน่ง "${deleted.name}" เรียบร้อยแล้ว`
+      });
+    })
+  );
+
   // 10. Approval Requests
   app.get(
     '/api/requests',

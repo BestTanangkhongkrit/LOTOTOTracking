@@ -212,6 +212,7 @@ const App = {
   approvers: [],
   workAreas: [],
   workAreaHierarchy: [],
+  positions: [],
   serverStatus: null,
   allowSelfRegister: true,
   selectedPhotoBase64: null,
@@ -254,7 +255,11 @@ const App = {
     if (!container) return;
 
     if (this.serverStatus && this.serverStatus.databaseConnected && this.serverStatus.authConfigured) {
-      const setupRes = await window.ApiClient.getSetupStatus();
+      const [setupRes, positionsList] = await Promise.all([
+        window.ApiClient.getSetupStatus(),
+        window.ApiClient.getPositions()
+      ]);
+      this.positions = Array.isArray(positionsList) ? positionsList : [];
       if (setupRes.success && typeof setupRes.allowSelfRegister === 'boolean') {
         this.allowSelfRegister = setupRes.allowSelfRegister;
       }
@@ -345,7 +350,8 @@ const App = {
       window.ApiClient.getEquipment(),
       window.ApiClient.getRequests(),
       window.ApiClient.getApprovers(),
-      window.ApiClient.getWorkAreas()
+      window.ApiClient.getWorkAreas(),
+      window.ApiClient.getPositions()
     ];
     if (this.isAdmin()) {
       tasks.push(window.ApiClient.getUsers());
@@ -360,7 +366,330 @@ const App = {
     this.workAreaHierarchy = Array.isArray(areaData.hierarchy) && areaData.hierarchy.length > 0
       ? areaData.hierarchy
       : this.buildLocalWorkAreaHierarchy(this.workAreas);
-    this.users = this.isAdmin() ? (results[4] || []) : [];
+    this.positions = Array.isArray(results[4]) ? results[4] : [];
+    this.users = this.isAdmin() ? (results[5] || []) : [];
+  },
+
+  buildPositionOptionsHtml(selectedValue = '', placeholder = '-- เลือกตำแหน่ง --', includeFallbackCurrent = true) {
+    const trimmedSelected = String(selectedValue || '').trim();
+    const list = Array.isArray(this.positions) ? this.positions : [];
+    const hasMatch = trimmedSelected
+      ? list.some(p => p.name.toLowerCase() === trimmedSelected.toLowerCase())
+      : false;
+
+    const options = [`<option value="">${escapeHtml(placeholder)}</option>`];
+    list.forEach(p => {
+      const isSelected = trimmedSelected && p.name.toLowerCase() === trimmedSelected.toLowerCase();
+      options.push(`<option value="${escapeHtml(p.name)}" ${isSelected ? 'selected' : ''}>${escapeHtml(p.name)}</option>`);
+    });
+
+    if (includeFallbackCurrent && trimmedSelected && !hasMatch) {
+      options.push(`<option value="${escapeHtml(trimmedSelected)}" selected>${escapeHtml(trimmedSelected)} (ค่าเดิม)</option>`);
+    }
+
+    return options.join('');
+  },
+
+  renderPositionDatalistHtml(datalistId = 'positionSuggestions') {
+    const list = Array.isArray(this.positions) ? this.positions : [];
+    return `
+      <datalist id="${escapeHtml(datalistId)}">
+        ${list.map(p => `<option value="${escapeHtml(p.name)}"></option>`).join('')}
+      </datalist>
+    `;
+  },
+
+  syncAllPositionSelects(preferValue = null, targetSelectId = null) {
+    const selectConfigs = [
+      { id: 'reqPosition', placeholder: '-- เลือกตำแหน่ง --', fallback: true },
+      { id: 'newUserPosition', placeholder: '-- เลือกตำแหน่ง --', fallback: false },
+      { id: 'editUserPosition', placeholder: '-- เลือกตำแหน่ง --', fallback: true },
+      { id: 'regPosition', placeholder: '-- เลือกตำแหน่ง --', fallback: false }
+    ];
+
+    selectConfigs.forEach(cfg => {
+      const sel = document.getElementById(cfg.id);
+      if (!sel || sel.tagName !== 'SELECT') return;
+      const desired = (preferValue && (!targetSelectId || targetSelectId === cfg.id))
+        ? preferValue
+        : sel.value;
+      sel.innerHTML = this.buildPositionOptionsHtml(desired, cfg.placeholder, cfg.fallback);
+    });
+  },
+
+  renderManagePositionsModalList(targetSelectId = '') {
+    const list = Array.isArray(this.positions) ? this.positions : [];
+    if (list.length === 0) {
+      return `
+        <div class="text-center py-6 px-4 border-2 border-dashed border-slate-200 rounded-xl bg-slate-50/60">
+          <div class="text-xs font-semibold text-slate-500">ยังไม่มีรายการตำแหน่งในระบบ</div>
+          <div class="text-[11px] text-slate-400 mt-1">พิมพ์ชื่อตำแหน่งด้านบนแล้วกด "+ เพิ่ม"</div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+        ${list.map((pos, idx) => `
+          <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white transition">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-6 h-6 rounded-lg bg-amber-100 text-amber-800 text-[11px] font-bold flex items-center justify-center shrink-0">
+                ${idx + 1}
+              </span>
+              <span class="font-semibold text-slate-800 text-xs md:text-sm truncate">${escapeHtml(pos.name)}</span>
+            </div>
+            <button
+              type="button"
+              onclick="App.openDeletePositionModal('${escapeHtml(pos.id)}', '${escapeHtml(targetSelectId)}')"
+              class="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition shrink-0"
+              title="ลบตำแหน่งนี้"
+            >
+              🗑️ ลบ
+            </button>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  },
+
+  showManagePositionsModal(targetSelectId = '') {
+    if (!this.isAdmin()) {
+      this.showToast('เฉพาะ Admin เท่านั้นที่เพิ่มหรือลบตำแหน่งได้', 'info');
+      return;
+    }
+
+    document.getElementById('managePositionsModal')?.remove();
+    const modal = document.createElement('div');
+    modal.className = 'fixed inset-0 z-[55] flex items-center justify-center p-4 modal-backdrop';
+    modal.id = 'managePositionsModal';
+
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl modal-content-animated space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div>
+            <h3 class="font-bold text-slate-800 text-base">💼 จัดการตำแหน่งผู้ใช้งาน</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">เพิ่มหรือลบรายการตำแหน่งสำหรับใช้ในระบบ LOTOTO</p>
+          </div>
+          <button onclick="document.getElementById('managePositionsModal').remove()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+
+        <form class="flex items-center gap-2" onsubmit="App.handleAddPosition(event, 'modalNewPositionInput', 'modalAddPositionBtn', '${escapeHtml(targetSelectId)}')">
+          <input
+            type="text"
+            id="modalNewPositionInput"
+            required
+            maxlength="100"
+            placeholder="พิมพ์ชื่อตำแหน่งใหม่ เช่น ช่างไฟฟ้า, หัวหน้ากะ..."
+            class="flex-1 min-w-0 px-3 py-2 text-xs md:text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500"
+          >
+          <button
+            type="submit"
+            id="modalAddPositionBtn"
+            class="px-3.5 py-2 text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl shadow-sm transition shrink-0"
+          >
+            + เพิ่ม
+          </button>
+        </form>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs text-slate-500">
+            <span class="font-semibold">รายการตำแหน่งทั้งหมด</span>
+            <span id="modalPositionsCount" class="font-bold text-slate-700">${this.positions.length} ตำแหน่ง</span>
+          </div>
+          <div id="managePositionsModalList">
+            ${this.renderManagePositionsModalList(targetSelectId)}
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-2 border-t border-slate-100">
+          <button type="button" onclick="document.getElementById('managePositionsModal').remove()" class="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-xl hover:bg-slate-800">
+            เสร็จสิ้น
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+    setTimeout(() => document.getElementById('modalNewPositionInput')?.focus(), 30);
+  },
+
+  async handleAddPosition(e, inputId, btnId, targetSelectId = '') {
+    e.preventDefault();
+    if (!this.isAdmin()) {
+      this.showToast('เฉพาะ Admin เท่านั้นที่เพิ่มตำแหน่งได้', 'info');
+      return;
+    }
+
+    const input = document.getElementById(inputId);
+    const btn = document.getElementById(btnId);
+    const name = input ? input.value.trim() : '';
+    if (!name) {
+      this.showToast('กรุณาระบุชื่อตำแหน่ง', 'info');
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'กำลังเพิ่ม...';
+    }
+
+    try {
+      const res = await window.ApiClient.createPosition(name);
+      if (!res.success) {
+        this.showToast(res.message || 'ไม่สามารถเพิ่มตำแหน่งได้', 'info');
+        return;
+      }
+
+      if (input) input.value = '';
+      this.showToast(res.message || 'เพิ่มตำแหน่งสำเร็จ', 'success');
+      this.positions = await window.ApiClient.getPositions();
+
+      this.syncAllPositionSelects(res.position ? res.position.name : name, targetSelectId || null);
+
+      const modalList = document.getElementById('managePositionsModalList');
+      if (modalList) {
+        modalList.innerHTML = this.renderManagePositionsModalList(targetSelectId);
+      }
+      const modalCount = document.getElementById('modalPositionsCount');
+      if (modalCount) {
+        modalCount.innerText = `${this.positions.length} ตำแหน่ง`;
+      }
+
+      if (this.currentTab === 'accounts') {
+        const accountPositionsBody = document.getElementById('accountPositionsCardBody');
+        if (accountPositionsBody) {
+          accountPositionsBody.innerHTML = this.renderAccountPositionsChipsHtml();
+        }
+        const accountPositionsCount = document.getElementById('accountPositionsCount');
+        if (accountPositionsCount) {
+          accountPositionsCount.innerText = `${this.positions.length} ตำแหน่ง`;
+        }
+      }
+
+      setTimeout(() => document.getElementById(inputId)?.focus(), 30);
+    } finally {
+      const currentBtn = document.getElementById(btnId);
+      if (currentBtn) {
+        currentBtn.disabled = false;
+        currentBtn.innerText = '+ เพิ่ม';
+      }
+    }
+  },
+
+  openDeletePositionModal(positionId, targetSelectId = '') {
+    if (!this.isAdmin()) {
+      this.showToast('เฉพาะ Admin เท่านั้นที่ลบตำแหน่งได้', 'info');
+      return;
+    }
+    const pos = this.positions.find(p => p.id === positionId);
+    if (!pos) return;
+
+    document.getElementById('deletePositionModal')?.remove();
+    const modal = document.createElement('div');
+    modal.className = 'fixed inset-0 z-[60] flex items-center justify-center p-4 modal-backdrop';
+    modal.id = 'deletePositionModal';
+
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl modal-content-animated space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h3 class="font-bold text-slate-800 text-base">ยืนยันการลบตำแหน่ง</h3>
+          <button onclick="document.getElementById('deletePositionModal').remove()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+
+        <div class="space-y-2 text-xs text-slate-600">
+          <p>คุณต้องการลบตำแหน่งนี้ออกจากตัวเลือกใช่หรือไม่?</p>
+          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 font-bold text-sm">
+            💼 ${escapeHtml(pos.name)}
+          </div>
+          <p class="text-[11px] text-slate-400">
+            หมายเหตุ: ข้อมูลผู้ใช้และประวัติคำขอเดิมที่ใช้ตำแหน่งนี้จะยังคงถูกเก็บรักษาไว้ตามเดิม
+          </p>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" onclick="document.getElementById('deletePositionModal').remove()" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200">
+            ยกเลิก
+          </button>
+          <button type="button" id="confirmDeletePositionBtn" onclick="App.confirmDeletePosition('${escapeHtml(pos.id)}', '${escapeHtml(targetSelectId)}')" class="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 rounded-xl shadow">
+            🗑️ ยืนยันการลบ
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+  },
+
+  async confirmDeletePosition(positionId, targetSelectId = '') {
+    if (!this.isAdmin()) return;
+    const btn = document.getElementById('confirmDeletePositionBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'กำลังลบ...';
+    }
+
+    try {
+      const res = await window.ApiClient.deletePosition(positionId);
+      if (!res.success) {
+        this.showToast(res.message || 'ไม่สามารถลบตำแหน่งได้', 'info');
+        return;
+      }
+
+      document.getElementById('deletePositionModal')?.remove();
+      this.showToast(res.message || 'ลบตำแหน่งเรียบร้อยแล้ว', 'success');
+      this.positions = await window.ApiClient.getPositions();
+
+      this.syncAllPositionSelects(null, null);
+
+      const modalList = document.getElementById('managePositionsModalList');
+      if (modalList) {
+        modalList.innerHTML = this.renderManagePositionsModalList(targetSelectId);
+      }
+      const modalCount = document.getElementById('modalPositionsCount');
+      if (modalCount) {
+        modalCount.innerText = `${this.positions.length} ตำแหน่ง`;
+      }
+
+      if (this.currentTab === 'accounts') {
+        const accountPositionsBody = document.getElementById('accountPositionsCardBody');
+        if (accountPositionsBody) {
+          accountPositionsBody.innerHTML = this.renderAccountPositionsChipsHtml();
+        }
+        const accountPositionsCount = document.getElementById('accountPositionsCount');
+        if (accountPositionsCount) {
+          accountPositionsCount.innerText = `${this.positions.length} ตำแหน่ง`;
+        }
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '🗑️ ยืนยันการลบ';
+      }
+    }
+  },
+
+  renderAccountPositionsChipsHtml() {
+    const list = Array.isArray(this.positions) ? this.positions : [];
+    if (list.length === 0) {
+      return `<div class="text-xs text-slate-400 italic py-2">ยังไม่มีรายการตำแหน่ง — พิมพ์ชื่อตำแหน่งด้านบนแล้วกด "+ เพิ่ม"</div>`;
+    }
+    return `
+      <div class="flex flex-wrap gap-2">
+        ${list.map(pos => `
+          <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800">
+            <span>💼 ${escapeHtml(pos.name)}</span>
+            <button
+              type="button"
+              onclick="App.openDeletePositionModal('${escapeHtml(pos.id)}')"
+              class="ml-0.5 text-rose-500 hover:text-rose-700 hover:bg-rose-100 rounded-md px-1 py-0.5 text-[11px] font-bold transition"
+              title="ลบตำแหน่ง ${escapeHtml(pos.name)}"
+            >
+              &times;
+            </button>
+          </span>
+        `).join('')}
+      </div>
+    `;
   },
 
   renderHeader() {
@@ -1212,9 +1541,16 @@ const App = {
         <form id="lototoRequestForm" class="space-y-6" onsubmit="App.handleRequestSubmit(event)">
           <!-- Section 1: ข้อมูลผู้ขอ -->
           <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
-            <div class="flex items-center gap-2 border-b border-slate-100 pb-3">
-              <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">1</span>
-              <h2 class="font-bold text-slate-800 text-sm md:text-base">ข้อมูลผู้ขอใช้งาน (Requester Profile)</h2>
+            <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div class="flex items-center gap-2">
+                <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">1</span>
+                <h2 class="font-bold text-slate-800 text-sm md:text-base">ข้อมูลผู้ขอใช้งาน (Requester Profile)</h2>
+              </div>
+              ${admin ? `
+                <button type="button" onclick="App.showManagePositionsModal('reqPosition')" class="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition shrink-0">
+                  ⚙️ เพิ่ม/ลบตำแหน่ง
+                </button>
+              ` : ''}
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1225,7 +1561,9 @@ const App = {
 
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">ตำแหน่ง <span class="text-red-500">*</span></label>
-                <input type="text" id="reqPosition" required value="${escapeHtml(this.currentUser.position)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-50">
+                <select id="reqPosition" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+                  ${this.buildPositionOptionsHtml(this.currentUser.position, '-- เลือกตำแหน่ง --', true)}
+                </select>
               </div>
 
               <div>
@@ -2536,6 +2874,35 @@ const App = {
           </button>
         </div>
 
+        <!-- Managed Positions Panel (Add / Delete) -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <h2 class="text-sm md:text-base font-bold text-slate-800">💼 จัดการรายการตำแหน่ง (Positions)</h2>
+                <span id="accountPositionsCount" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">${this.positions.length} ตำแหน่ง</span>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">ตัวเลือกตำแหน่งสำหรับบัญชีผู้ใช้งานและแบบฟอร์มขออนุมัติ LOTOTO (สามารถเพิ่มหรือลบได้เอง)</p>
+            </div>
+            <form class="flex items-center gap-2 w-full sm:w-auto" onsubmit="App.handleAddPosition(event, 'accountNewPositionInput', 'accountAddPositionBtn')">
+              <input
+                type="text"
+                id="accountNewPositionInput"
+                required
+                maxlength="100"
+                placeholder="เพิ่มตำแหน่งใหม่..."
+                class="flex-1 sm:w-56 px-3 py-1.5 text-xs md:text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-50/70 focus:bg-white"
+              >
+              <button type="submit" id="accountAddPositionBtn" class="px-3.5 py-1.5 text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl shadow-sm transition shrink-0">
+                + เพิ่ม
+              </button>
+            </form>
+          </div>
+          <div id="accountPositionsCardBody" class="pt-1">
+            ${this.renderAccountPositionsChipsHtml()}
+          </div>
+        </div>
+
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="overflow-x-auto">
             <table class="w-full text-left text-xs md:text-sm">
@@ -2654,7 +3021,8 @@ const App = {
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">ตำแหน่ง (Position) <span class="text-red-500">*</span></label>
-              <input type="text" id="setupPosition" required placeholder="เช่น ผู้จัดการฝ่ายความปลอดภัย (SHE)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+              <input type="text" id="setupPosition" list="setupPositionSuggestions" required placeholder="เช่น ช่างซ่อมบำรุง, ผู้จัดการฝ่ายความปลอดภัย (SHE)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+              ${this.renderPositionDatalistHtml('setupPositionSuggestions')}
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่รับผิดชอบ (Area) <span class="text-red-500">*</span></label>
@@ -2729,7 +3097,13 @@ const App = {
 
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">ตำแหน่ง (Position) <span class="text-red-500">*</span></label>
-                <input type="text" id="regPosition" required placeholder="เช่น ช่างเทคนิคไฟฟ้ากำลัง" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                ${this.positions.length > 0 ? `
+                  <select id="regPosition" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+                    ${this.buildPositionOptionsHtml('', '-- เลือกตำแหน่ง --', false)}
+                  </select>
+                ` : `
+                  <input type="text" id="regPosition" required placeholder="เช่น ช่างซ่อมบำรุง, พนักงานควบคุมเครื่องจักร" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                `}
               </div>
 
               <div>
@@ -3311,8 +3685,15 @@ const App = {
               </select>
             </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">ตำแหน่ง (Position) <span class="text-red-500">*</span></label>
-              <input type="text" id="newUserPosition" required placeholder="เช่น ช่างซ่อมบำรุง" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+              <div class="flex items-center justify-between mb-1">
+                <label class="block text-xs font-semibold text-slate-700">ตำแหน่ง (Position) <span class="text-red-500">*</span></label>
+                <button type="button" onclick="App.showManagePositionsModal('newUserPosition')" class="text-[11px] font-bold text-amber-700 hover:underline">
+                  + เพิ่ม/ลบ
+                </button>
+              </div>
+              <select id="newUserPosition" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+                ${this.buildPositionOptionsHtml('', '-- เลือกตำแหน่ง --', false)}
+              </select>
             </div>
           </div>
 
@@ -3394,8 +3775,15 @@ const App = {
 
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">ตำแหน่ง (Position)</label>
-              <input type="text" id="editUserPosition" required value="${escapeHtml(user.position)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+              <div class="flex items-center justify-between mb-1">
+                <label class="block text-xs font-semibold text-slate-700">ตำแหน่ง (Position)</label>
+                <button type="button" onclick="App.showManagePositionsModal('editUserPosition')" class="text-[11px] font-bold text-amber-700 hover:underline">
+                  + เพิ่ม/ลบ
+                </button>
+              </div>
+              <select id="editUserPosition" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+                ${this.buildPositionOptionsHtml(user.position, '-- เลือกตำแหน่ง --', true)}
+              </select>
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">สิทธิ์ (Role)</label>

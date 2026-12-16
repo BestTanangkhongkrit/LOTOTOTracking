@@ -38,6 +38,10 @@ class InMemorySqlDbDouble {
     this.users = [];
     this.equipment = [];
     this.workAreas = [];
+    this.positions = [
+      { id: 'POS-DEFAULT-1', name: 'ช่างซ่อมบำรุง', created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+      { id: 'POS-DEFAULT-2', name: 'พนักงานควบคุมเครื่องจักร', created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }
+    ];
     this.requests = [];
     this.history = [];
   }
@@ -160,6 +164,34 @@ class InMemorySqlDbDouble {
     const idx = this.workAreas.findIndex(w => w.id === id);
     if (idx === -1) return null;
     const [removed] = this.workAreas.splice(idx, 1);
+    return { ...removed };
+  }
+
+  async listPositions() {
+    return this.positions.map(p => ({ ...p }));
+  }
+
+  async findPositionById(id) {
+    const found = this.positions.find(p => p.id === id);
+    return found ? { ...found } : null;
+  }
+
+  async findPositionByName(name) {
+    const found = this.positions.find(p => p.name.toLowerCase() === String(name).toLowerCase());
+    return found ? { ...found } : null;
+  }
+
+  async createPosition(posObj) {
+    const now = new Date().toISOString();
+    const record = { ...posObj, created_at: now, updated_at: now };
+    this.positions.push(record);
+    return { ...record };
+  }
+
+  async deletePosition(id) {
+    const idx = this.positions.findIndex(p => p.id === id);
+    if (idx === -1) return null;
+    const [removed] = this.positions.splice(idx, 1);
     return { ...removed };
   }
 
@@ -808,4 +840,93 @@ test('Approval Center borrow & return key checklists: validation and persistence
   assert.equal(completeReturn.data.request.approval_status, 'RETURNED');
   assert.equal(completeReturn.data.request.return_checklist.length, 5);
   assert.equal(completeReturn.data.request.return_checklist.every(i => i.checked), true);
+});
+
+test('Positions API: default positions, Admin add/delete, duplicate prevention, and RBAC', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => server.close());
+
+  // 1. Default positions exist before login (for registration dropdown)
+  const initialPos = await jsonFetch(`${baseUrl}/api/positions`);
+  assert.equal(initialPos.status, 200);
+  assert.deepEqual(
+    initialPos.data.positions.map(p => p.name),
+    ['ช่างซ่อมบำรุง', 'พนักงานควบคุมเครื่องจักร']
+  );
+
+  const adminSetup = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'pos_admin',
+      password: 'StrongPassword123',
+      name: 'Admin Pos',
+      position: 'ช่างซ่อมบำรุง',
+      responsible_area: 'PD1'
+    }
+  });
+  assert.equal(adminSetup.status, 201);
+  const adminToken = adminSetup.data.token;
+
+  const opReg = await jsonFetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    body: {
+      username: 'pos_op',
+      password: 'TechPassword123',
+      name: 'Operator Pos',
+      position: 'พนักงานควบคุมเครื่องจักร',
+      responsible_area: 'PD1 Pack'
+    }
+  });
+  assert.equal(opReg.status, 201);
+  const operatorToken = opReg.data.token;
+
+  // 2. OPERATOR cannot add or delete positions
+  const opAdd = await jsonFetch(`${baseUrl}/api/positions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${operatorToken}` },
+    body: { name: 'หัวหน้ากะ' }
+  });
+  assert.equal(opAdd.status, 403);
+
+  const opDel = await jsonFetch(`${baseUrl}/api/positions/POS-DEFAULT-1`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${operatorToken}` }
+  });
+  assert.equal(opDel.status, 403);
+
+  // 3. ADMIN adds new position; empty rejected 400; duplicate rejected 409
+  const emptyAdd = await jsonFetch(`${baseUrl}/api/positions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { name: '   ' }
+  });
+  assert.equal(emptyAdd.status, 400);
+
+  const dupDefault = await jsonFetch(`${baseUrl}/api/positions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { name: 'ช่างซ่อมบำรุง' }
+  });
+  assert.equal(dupDefault.status, 409);
+
+  const createdPos = await jsonFetch(`${baseUrl}/api/positions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { name: 'หัวหน้ากะ' }
+  });
+  assert.equal(createdPos.status, 201);
+  const newPosId = createdPos.data.position.id;
+
+  // 4. ADMIN deletes position; deleting again returns 404
+  const delRes = await jsonFetch(`${baseUrl}/api/positions/${encodeURIComponent(newPosId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delRes.status, 200);
+
+  const delAgain = await jsonFetch(`${baseUrl}/api/positions/${encodeURIComponent(newPosId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delAgain.status, 404);
 });
