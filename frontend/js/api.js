@@ -203,6 +203,13 @@ const ApiClient = {
     });
   },
 
+  async updatePosition(id, name) {
+    return this.request(`/positions/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: { name }
+    });
+  },
+
   async deletePosition(id) {
     return this.request(`/positions/${encodeURIComponent(id)}`, {
       method: 'DELETE'
@@ -227,7 +234,7 @@ const ApiClient = {
     });
   },
 
-  async executeRequestAction(requestId, action, approverComment, signatureData = null, checklist = null) {
+  async executeRequestAction(requestId, action, approverComment, signatureData = null, checklist = null, returnTime = null) {
     const act = action.toUpperCase();
     const payload = {
       request_id: requestId,
@@ -238,6 +245,9 @@ const ApiClient = {
     };
     if (checklist !== null && checklist !== undefined) {
       payload.checklist = checklist;
+    }
+    if (act === 'RETURN' && returnTime) {
+      payload.return_time = returnTime;
     }
     return this.request('/requests/action', {
       method: 'POST',

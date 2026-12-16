@@ -21,7 +21,8 @@ const DEFAULT_WORK_AREA_STRUCTURE = [
     label: 'PD1',
     groups: [
       { code: 'PD1 Pack', label: 'PD1 Pack', main_area: 'PD1' },
-      { code: 'PD1 Mix', label: 'PD1 Mix', main_area: 'PD1' }
+      { code: 'PD1 Mix', label: 'PD1 Mix', main_area: 'PD1' },
+      { code: 'ท้ายไลน์ 1', label: 'ท้ายไลน์ 1', main_area: 'PD1' }
     ]
   },
   {
@@ -29,13 +30,47 @@ const DEFAULT_WORK_AREA_STRUCTURE = [
     label: 'PD2',
     groups: [
       { code: 'PD2 Pack', label: 'PD2 Pack', main_area: 'PD2' },
-      { code: 'PD2 Mix', label: 'PD2 Mix', main_area: 'PD2' }
+      { code: 'PD2 Mix', label: 'PD2 Mix', main_area: 'PD2' },
+      { code: 'ท้ายไลน์ 2', label: 'ท้ายไลน์ 2', main_area: 'PD2' }
     ]
   }
 ];
 
+const WORK_AREA_GROUP_SLUGS = {
+  'PD1 Pack': 'pd1_pack',
+  'PD1 Mix': 'pd1_mix',
+  'ท้ายไลน์ 1': 'tail_line_1',
+  'PD2 Pack': 'pd2_pack',
+  'PD2 Mix': 'pd2_mix',
+  'ท้ายไลน์ 2': 'tail_line_2'
+};
+
 function groupToSlug(groupCode) {
+  if (WORK_AREA_GROUP_SLUGS[groupCode]) return WORK_AREA_GROUP_SLUGS[groupCode];
   return String(groupCode || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+}
+
+function formatBorrowReturnDurationTh(startIso, endIso = new Date()) {
+  if (!startIso || !endIso) return '-';
+  const startMs = new Date(startIso).getTime();
+  const endMs = new Date(endIso).getTime();
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return '-';
+  const diffMs = Math.max(0, endMs - startMs);
+  const totalMinutes = Math.floor(diffMs / 60000);
+  if (totalMinutes < 1) return 'น้อยกว่า 1 นาที';
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  const parts = [];
+  if (days > 0) parts.push(`${days} วัน`);
+  if (hours > 0) parts.push(`${hours} ชั่วโมง`);
+  if (minutes > 0) parts.push(`${minutes} นาที`);
+  return parts.join(' ');
+}
+
+function toLocalDateTimeInputValue(dateObj = new Date()) {
+  const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
 const BORROW_KEY_CHECKLIST = [
@@ -418,6 +453,7 @@ const App = {
     });
   },
 
+  editingPositionId: null,
   renderManagePositionsModalList(targetSelectId = '') {
     const list = Array.isArray(this.positions) ? this.positions : [];
     if (list.length === 0) {
@@ -431,34 +467,153 @@ const App = {
 
     return `
       <div class="space-y-2 max-h-64 overflow-y-auto pr-0.5">
-        ${list.map((pos, idx) => `
-          <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white transition">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="w-6 h-6 rounded-lg bg-amber-100 text-amber-800 text-[11px] font-bold flex items-center justify-center shrink-0">
-                ${idx + 1}
-              </span>
-              <span class="font-semibold text-slate-800 text-xs md:text-sm truncate">${escapeHtml(pos.name)}</span>
+        ${list.map((pos, idx) => {
+          const isEditing = this.editingPositionId === pos.id;
+          if (isEditing) {
+            return `
+              <form class="flex items-center gap-1.5 p-2 rounded-xl border border-amber-300 bg-amber-50/40" onsubmit="App.saveEditPosition(event, '${escapeHtml(pos.id)}', '${escapeHtml(targetSelectId)}')">
+                <input
+                  type="text"
+                  id="editPosInput_${escapeHtml(pos.id)}"
+                  required
+                  maxlength="100"
+                  value="${escapeHtml(pos.name)}"
+                  class="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-amber-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                >
+                <button type="submit" id="saveEditPosBtn_${escapeHtml(pos.id)}" class="px-2.5 py-1.5 text-[11px] font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shrink-0">
+                  บันทึก
+                </button>
+                <button type="button" onclick="App.cancelEditPosition('${escapeHtml(targetSelectId)}')" class="px-2 py-1.5 text-[11px] font-semibold rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 shrink-0">
+                  ยกเลิก
+                </button>
+              </form>
+            `;
+          }
+          return `
+            <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white transition">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-6 h-6 rounded-lg bg-amber-100 text-amber-800 text-[11px] font-bold flex items-center justify-center shrink-0">
+                  ${idx + 1}
+                </span>
+                <span class="font-semibold text-slate-800 text-xs md:text-sm truncate">${escapeHtml(pos.name)}</span>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onclick="App.startEditPosition('${escapeHtml(pos.id)}', '${escapeHtml(targetSelectId)}')"
+                  class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition"
+                  title="แก้ไขชื่อตำแหน่ง"
+                >
+                  ✏️ แก้ไข
+                </button>
+                <button
+                  type="button"
+                  onclick="App.openDeletePositionModal('${escapeHtml(pos.id)}', '${escapeHtml(targetSelectId)}')"
+                  class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition"
+                  title="ลบตำแหน่งนี้"
+                >
+                  🗑️ ลบ
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onclick="App.openDeletePositionModal('${escapeHtml(pos.id)}', '${escapeHtml(targetSelectId)}')"
-              class="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition shrink-0"
-              title="ลบตำแหน่งนี้"
-            >
-              🗑️ ลบ
-            </button>
-          </div>
-        `).join('')}
+          `;
+        }).join('')}
       </div>
     `;
   },
 
-  showManagePositionsModal(targetSelectId = '') {
-    if (!this.isAdmin()) {
-      this.showToast('เฉพาะ Admin เท่านั้นที่เพิ่มหรือลบตำแหน่งได้', 'info');
+  startEditPosition(positionId, targetSelectId = '') {
+    this.editingPositionId = positionId;
+    const modalList = document.getElementById('managePositionsModalList');
+    if (modalList) {
+      modalList.innerHTML = this.renderManagePositionsModalList(targetSelectId);
+      setTimeout(() => {
+        const inp = document.getElementById(`editPosInput_${positionId}`);
+        if (inp) {
+          inp.focus();
+          inp.select();
+        }
+      }, 20);
+    } else if (this.currentTab === 'accounts') {
+      const accountPositionsBody = document.getElementById('accountPositionsCardBody');
+      if (accountPositionsBody) {
+        accountPositionsBody.innerHTML = this.renderAccountPositionsChipsHtml();
+        setTimeout(() => {
+          const inp = document.getElementById(`accountEditPosInput_${positionId}`);
+          if (inp) {
+            inp.focus();
+            inp.select();
+          }
+        }, 20);
+      }
+    }
+  },
+
+  cancelEditPosition(targetSelectId = '') {
+    this.editingPositionId = null;
+    const modalList = document.getElementById('managePositionsModalList');
+    if (modalList) {
+      modalList.innerHTML = this.renderManagePositionsModalList(targetSelectId);
+    }
+    if (this.currentTab === 'accounts') {
+      const accountPositionsBody = document.getElementById('accountPositionsCardBody');
+      if (accountPositionsBody) {
+        accountPositionsBody.innerHTML = this.renderAccountPositionsChipsHtml();
+      }
+    }
+  },
+
+  async saveEditPosition(e, positionId, targetSelectId = '', inputPrefix = 'editPosInput_') {
+    e.preventDefault();
+    if (!this.isAdmin()) return;
+    const inp = document.getElementById(`${inputPrefix}${positionId}`);
+    const newName = inp ? inp.value.trim() : '';
+    if (!newName) {
+      this.showToast('กรุณาระบุชื่อตำแหน่ง', 'info');
       return;
     }
 
+    const oldPos = this.positions.find(p => p.id === positionId);
+    const oldName = oldPos ? oldPos.name : null;
+
+    const res = await window.ApiClient.updatePosition(positionId, newName);
+    if (!res.success) {
+      this.showToast(res.message || 'ไม่สามารถแก้ไขตำแหน่งได้', 'info');
+      return;
+    }
+
+    this.editingPositionId = null;
+    this.showToast(res.message || 'แก้ไขตำแหน่งสำเร็จ', 'success');
+    this.positions = await window.ApiClient.getPositions();
+
+    const updatedName = res.position ? res.position.name : newName;
+    ['reqPosition', 'newUserPosition', 'editUserPosition', 'regPosition'].forEach(selId => {
+      const sel = document.getElementById(selId);
+      if (sel && sel.tagName === 'SELECT' && oldName && sel.value === oldName) {
+        sel.innerHTML = this.buildPositionOptionsHtml(updatedName, '-- เลือกตำแหน่ง --', selId === 'reqPosition' || selId === 'editUserPosition');
+      }
+    });
+    this.syncAllPositionSelects(null, targetSelectId || null);
+
+    const modalList = document.getElementById('managePositionsModalList');
+    if (modalList) {
+      modalList.innerHTML = this.renderManagePositionsModalList(targetSelectId);
+    }
+    if (this.currentTab === 'accounts') {
+      const accountPositionsBody = document.getElementById('accountPositionsCardBody');
+      if (accountPositionsBody) {
+        accountPositionsBody.innerHTML = this.renderAccountPositionsChipsHtml();
+      }
+    }
+  },
+
+  showManagePositionsModal(targetSelectId = '') {
+    if (!this.isAdmin()) {
+      this.showToast('เฉพาะ Admin เท่านั้นที่เพิ่ม แก้ไข หรือลบตำแหน่งได้', 'info');
+      return;
+    }
+
+    this.editingPositionId = null;
     document.getElementById('managePositionsModal')?.remove();
     const modal = document.createElement('div');
     modal.className = 'fixed inset-0 z-[55] flex items-center justify-center p-4 modal-backdrop';
@@ -468,8 +623,8 @@ const App = {
       <div class="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl modal-content-animated space-y-4">
         <div class="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
-            <h3 class="font-bold text-slate-800 text-base">💼 จัดการตำแหน่งผู้ใช้งาน</h3>
-            <p class="text-[11px] text-slate-500 mt-0.5">เพิ่มหรือลบรายการตำแหน่งสำหรับใช้ในระบบ LOTOTO</p>
+            <h3 class="font-bold text-slate-800 text-base">💼 จัดการตำแหน่งงาน</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">เพิ่ม แก้ไข หรือลบรายการตำแหน่งงานสำหรับใช้ในระบบ LOTOTO</p>
           </div>
           <button onclick="document.getElementById('managePositionsModal').remove()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
         </div>
@@ -676,19 +831,45 @@ const App = {
     }
     return `
       <div class="flex flex-wrap gap-2">
-        ${list.map(pos => `
-          <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800">
-            <span>💼 ${escapeHtml(pos.name)}</span>
-            <button
-              type="button"
-              onclick="App.openDeletePositionModal('${escapeHtml(pos.id)}')"
-              class="ml-0.5 text-rose-500 hover:text-rose-700 hover:bg-rose-100 rounded-md px-1 py-0.5 text-[11px] font-bold transition"
-              title="ลบตำแหน่ง ${escapeHtml(pos.name)}"
-            >
-              &times;
-            </button>
-          </span>
-        `).join('')}
+        ${list.map(pos => {
+          if (this.editingPositionId === pos.id) {
+            return `
+              <form class="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-50 border border-amber-300" onsubmit="App.saveEditPosition(event, '${escapeHtml(pos.id)}', '', 'accountEditPosInput_')">
+                <input
+                  type="text"
+                  id="accountEditPosInput_${escapeHtml(pos.id)}"
+                  required
+                  maxlength="100"
+                  value="${escapeHtml(pos.name)}"
+                  class="w-36 px-2 py-0.5 text-xs rounded-lg border border-amber-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                >
+                <button type="submit" class="px-2 py-0.5 text-[11px] font-bold bg-emerald-600 text-white rounded-lg">บันทึก</button>
+                <button type="button" onclick="App.cancelEditPosition()" class="px-1.5 py-0.5 text-[11px] text-slate-600 bg-slate-200 rounded-lg">ยกเลิก</button>
+              </form>
+            `;
+          }
+          return `
+            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800">
+              <span>💼 ${escapeHtml(pos.name)}</span>
+              <button
+                type="button"
+                onclick="App.startEditPosition('${escapeHtml(pos.id)}')"
+                class="text-amber-600 hover:text-amber-800 hover:bg-amber-100 rounded-md px-1 py-0.5 text-[11px] font-bold transition"
+                title="แก้ไขตำแหน่ง ${escapeHtml(pos.name)}"
+              >
+                ✏️
+              </button>
+              <button
+                type="button"
+                onclick="App.openDeletePositionModal('${escapeHtml(pos.id)}')"
+                class="text-rose-500 hover:text-rose-700 hover:bg-rose-100 rounded-md px-1 py-0.5 text-[11px] font-bold transition"
+                title="ลบตำแหน่ง ${escapeHtml(pos.name)}"
+              >
+                &times;
+              </button>
+            </span>
+          `;
+        }).join('')}
       </div>
     `;
   },
@@ -844,7 +1025,7 @@ const App = {
               </span>
             </div>
             <p class="text-xs text-slate-500 mt-1">
-              แบ่งโครงสร้างเป็น 2 หัวข้อใหญ่ (<strong>PD1</strong>, <strong>PD2</strong>) ย่อยเป็น <strong>PD1 Pack</strong>, <strong>PD1 Mix</strong>, <strong>PD2 Pack</strong>, <strong>PD2 Mix</strong> และสามารถเพิ่มหรือลบพื้นที่ย่อยได้เอง
+              แบ่งโครงสร้างเป็น 2 หัวข้อใหญ่ (<strong>PD1</strong>, <strong>PD2</strong>) ย่อยเป็น <strong>PD1 Pack</strong>, <strong>PD1 Mix</strong>, <strong>ท้ายไลน์ 1</strong> และ <strong>PD2 Pack</strong>, <strong>PD2 Mix</strong>, <strong>ท้ายไลน์ 2</strong> พร้อมเพิ่มหรือลบพื้นที่ย่อยได้เอง
             </p>
           </div>
 
@@ -908,13 +1089,14 @@ const App = {
                   </div>
                 </div>
 
-                <!-- Sub-groups Grid (Pack / Mix) -->
-                <div class="p-4 md:p-5 grid grid-cols-1 lg:grid-cols-2 gap-4 bg-slate-50/40">
+                <!-- Sub-groups Grid (Pack / Mix / ท้ายไลน์) -->
+                <div class="p-4 md:p-5 grid grid-cols-1 lg:grid-cols-3 gap-4 bg-slate-50/40">
                   ${main.groups.map(group => {
                     const subAreas = group.sub_areas || [];
                     const slug = groupToSlug(group.code);
                     const isPack = group.code.toLowerCase().includes('pack');
-                    const groupIcon = isPack ? '📦' : '⚙️';
+                    const isTail = group.code.includes('ท้ายไลน์');
+                    const groupIcon = isPack ? '📦' : isTail ? '🔚' : '⚙️';
                     const groupActiveCount = activeReqs.filter(r => r.work_area_group === group.code).length;
 
                     return `
@@ -1305,7 +1487,7 @@ const App = {
                     </button>
                   </div>
 
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     ${main.groups.map(group => {
                       const subs = group.sub_areas || [];
                       const groupActive = activeReqs.filter(r => r.work_area_group === group.code).length;
@@ -1440,8 +1622,8 @@ const App = {
                     <th class="py-3 px-3">เลขที่ / วันที่</th>
                     <th class="py-3 px-3">ผู้ขอใช้งาน (ชื่อ/ตำแหน่ง)</th>
                     <th class="py-3 px-3">พื้นที่ / จุดปฏิบัติงาน</th>
-                    <th class="py-3 px-3">รหัส LOTOTO</th>
-                    <th class="py-3 px-3">คำนวณเวลา & ความเสี่ยง</th>
+                    <th class="py-3 px-3">รหัสกุญแจ LOTOTO</th>
+                    <th class="py-3 px-3">เวลายืม – คืน (ระยะเวลา)</th>
                     <th class="py-3 px-3">สถานะคำขอ</th>
                     <th class="py-3 px-3 text-right">ดำเนินการ</th>
                   </tr>
@@ -1481,10 +1663,19 @@ const App = {
                           </span>
                         </td>
                         <td class="py-3 px-3">
-                          <div class="text-xs font-medium text-slate-700">${dur.resultTh ? escapeHtml(dur.resultTh.formattedDuration) : escapeHtml(req.estimated_duration_hours) + ' ชม.'}</div>
-                          <span class="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded ${req.risk_level === 'CRITICAL' ? 'bg-rose-100 text-rose-800' : req.risk_level === 'HIGH' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}">
-                            Risk: ${req.risk_score || 0}/100 (${escapeHtml(req.risk_level || 'LOW')})
-                          </span>
+                          <div class="text-[11px] text-slate-600">🔑 ยืม: ${new Date(req.start_time).toLocaleString('th-TH')}</div>
+                          ${req.approval_status === 'RETURNED' && req.actual_return_time ? `
+                            <div class="text-[11px] text-sky-700">🔄 คืน: ${new Date(req.actual_return_time).toLocaleString('th-TH')}</div>
+                            <span class="inline-block mt-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 border border-sky-200">
+                              ⏱️ รวม ${escapeHtml(formatBorrowReturnDurationTh(req.start_time, req.actual_return_time))}
+                            </span>
+                          ` : req.approval_status === 'APPROVED' ? `
+                            <span class="inline-block mt-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                              ⏱️ ยืมไปแล้ว ${escapeHtml(formatBorrowReturnDurationTh(req.start_time))}
+                            </span>
+                          ` : `
+                            <div class="text-[10px] text-slate-400">รอการเบิก/คืนกุญแจ</div>
+                          `}
                         </td>
                         <td class="py-3 px-3">
                           <span class="inline-block text-xs font-semibold px-2 py-0.5 rounded-full ${statusInfo.bg}">
@@ -1509,7 +1700,7 @@ const App = {
   },
 
   // --------------------------------------------------------------------------
-  // 2. REQUEST APPROVAL VIEW (หน้าการขออนุมัติ)
+  // 2. REQUEST APPROVAL VIEW (หน้าขออนุมัติยืม LOTOTO — 5 หัวข้อ)
   // --------------------------------------------------------------------------
   renderRequestForm(container, preselectedLototoCode = null) {
     this.selectedPhotoBase64 = null;
@@ -1517,9 +1708,7 @@ const App = {
     this.selectedPhotoMimeType = null;
 
     const now = new Date();
-    const end = new Date(now.getTime() + (4 * 60 * 60 * 1000));
-    const nowLocalIso = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    const endLocalIso = new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const nowLocalIso = toLocalDateTimeInputValue(now);
     const admin = this.isAdmin();
 
     const authorizerOptions = this.approvers || [];
@@ -1528,27 +1717,27 @@ const App = {
 
     container.innerHTML = `
       <div class="max-w-3xl mx-auto space-y-6">
-        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex items-center justify-between">
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex items-center justify-between gap-3">
           <div>
-            <h1 class="text-lg md:text-xl font-bold text-slate-800">แบบฟอร์มการขออนุมัติยืมและตัดแยกพลังงาน LOTOTO</h1>
-            <p class="text-xs text-slate-500 mt-1">กรอกข้อมูลเพื่อส่งให้หัวหน้างาน/จป. พิจารณาอนุมัติตามขั้นตอนความปลอดภัย</p>
+            <h1 class="text-lg md:text-xl font-bold text-slate-800">แบบฟอร์มขออนุมัติยืม LOTOTO</h1>
+            <p class="text-xs text-slate-500 mt-1">กรอกข้อมูลการยืมกุญแจ LOTOTO ทั้ง 5 หัวข้อให้ครบถ้วนพร้อมลงลายมือชื่อผู้ขอยืมและผู้อนุญาต</p>
           </div>
-          <button onclick="App.navigateTo('dashboard')" class="text-xs text-slate-500 hover:text-slate-800 font-semibold px-3 py-1.5 bg-slate-100 rounded-lg">
+          <button onclick="App.navigateTo('dashboard')" class="text-xs text-slate-500 hover:text-slate-800 font-semibold px-3 py-1.5 bg-slate-100 rounded-lg shrink-0">
             &larr; กลับหน้าหลัก
           </button>
         </div>
 
         <form id="lototoRequestForm" class="space-y-6" onsubmit="App.handleRequestSubmit(event)">
-          <!-- Section 1: ข้อมูลผู้ขอ -->
+          <!-- หัวข้อที่ 1: ข้อมูลผู้ใช้งาน -->
           <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
             <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div class="flex items-center gap-2">
                 <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">1</span>
-                <h2 class="font-bold text-slate-800 text-sm md:text-base">ข้อมูลผู้ขอใช้งาน (Requester Profile)</h2>
+                <h2 class="font-bold text-slate-800 text-sm md:text-base">ข้อมูลผู้ใช้งาน</h2>
               </div>
               ${admin ? `
                 <button type="button" onclick="App.showManagePositionsModal('reqPosition')" class="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition shrink-0">
-                  ⚙️ เพิ่ม/ลบตำแหน่ง
+                  ⚙️ เพิ่ม/แก้ไข/ลบตำแหน่ง
                 </button>
               ` : ''}
             </div>
@@ -1560,9 +1749,9 @@ const App = {
               </div>
 
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">ตำแหน่ง <span class="text-red-500">*</span></label>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">ตำแหน่งงาน <span class="text-red-500">*</span></label>
                 <select id="reqPosition" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
-                  ${this.buildPositionOptionsHtml(this.currentUser.position, '-- เลือกตำแหน่ง --', true)}
+                  ${this.buildPositionOptionsHtml(this.currentUser.position, '-- เลือกตำแหน่งงาน --', true)}
                 </select>
               </div>
 
@@ -1574,58 +1763,29 @@ const App = {
             </div>
           </div>
 
-          <!-- Section 2: เลือกอุปกรณ์ LOTOTO -->
-          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
-            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div class="flex items-center gap-2">
-                <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">2</span>
-                <h2 class="font-bold text-slate-800 text-sm md:text-base">อุปกรณ์ LOTOTO ที่ต้องการยืม (Equipment Selection)</h2>
-              </div>
-              ${admin ? `
-                <button type="button" onclick="App.showAddEquipmentModal()" class="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition">
-                  + เพิ่มอุปกรณ์
-                </button>
-              ` : ''}
-            </div>
-
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">รหัส LOTOTO และชื่ออุปกรณ์ <span class="text-red-500">*</span></label>
-              <select id="reqLototoCode" required class="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white" onchange="App.handleEquipmentSelectChange(this.value)">
-                <option value="">${this.equipment.length === 0 ? '-- ยังไม่มีอุปกรณ์ในคลัง --' : '-- กรุณาเลือกรหัสอุปกรณ์ LOTOTO --'}</option>
-                ${this.equipment.map(eq => `
-                  <option value="${escapeHtml(eq.lototo_code)}" ${preselectedLototoCode === eq.lototo_code ? 'selected' : ''} ${eq.equipment_status !== 'AVAILABLE' ? 'disabled' : ''}>
-                    ${escapeHtml(eq.lototo_code)} - ${escapeHtml(eq.name)} (${eq.equipment_status === 'AVAILABLE' ? 'พร้อมใช้งาน' : 'ไม่ว่าง: ' + escapeHtml(eq.equipment_status)})
-                  </option>
-                `).join('')}
-              </select>
-            </div>
-
-            <div id="selectedEquipmentPreview" class="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-600 hidden"></div>
-          </div>
-
-          <!-- Section 3: รายละเอียดเครื่องจักรและแหล่งพลังงาน -->
+          <!-- หัวข้อที่ 2: พื้นที่การทำงาน -->
           <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
             <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div class="flex items-center gap-2">
-                <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">3</span>
-                <h2 class="font-bold text-slate-800 text-sm md:text-base">พื้นที่การทำงาน รายละเอียดหน้างาน และชนิดพลังงานอันตราย</h2>
+                <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">2</span>
+                <h2 class="font-bold text-slate-800 text-sm md:text-base">พื้นที่การทำงาน</h2>
               </div>
               ${admin ? `
                 <button type="button" onclick="App.showQuickAddWorkAreaModal()" class="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition shrink-0">
-                  + เพิ่มพื้นที่ย่อย
+                  ⚙️ เพิ่ม/ลบพื้นที่ย่อย
                 </button>
               ` : ''}
             </div>
 
-            <!-- Work Area Cascading Selector (PD1 / PD2 -> Pack / Mix -> Sub-Area) -->
-            <div class="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200 space-y-3">
+            <div class="space-y-3">
               <div class="flex items-center justify-between gap-2 flex-wrap">
-                <div class="text-xs font-bold text-slate-700">🏭 พื้นที่การทำงาน (Work Area) <span class="text-red-500">*</span></div>
-                <div id="reqWorkAreaPreview" class="text-[11px] font-semibold text-amber-700 hidden"></div>
+                <div class="text-xs text-slate-500">เลือกหัวข้อหลัก (PD1 / PD2), กลุ่มงาน (Pack / Mix / ท้ายไลน์ 1 / ท้ายไลน์ 2) และพื้นที่ย่อย</div>
+                <div id="reqWorkAreaPreview" class="text-[11px] font-bold text-amber-700 hidden"></div>
               </div>
+
               <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
-                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">หัวข้อหลัก (PD1 / PD2) <span class="text-red-500">*</span></label>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">หัวข้อหลัก (PD1 / PD2) <span class="text-red-500">*</span></label>
                   <select id="reqWorkAreaMain" required onchange="App.handleRequestMainAreaChange(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
                     <option value="">-- เลือก PD1 / PD2 --</option>
                     ${this.getWorkAreaHierarchy().map(m => `<option value="${escapeHtml(m.code)}">${escapeHtml(m.label)}</option>`).join('')}
@@ -1633,148 +1793,124 @@ const App = {
                 </div>
 
                 <div>
-                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">กลุ่มงาน (Pack / Mix) <span class="text-red-500">*</span></label>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">กลุ่มงาน <span class="text-red-500">*</span></label>
                   <select id="reqWorkAreaGroup" required disabled onchange="App.handleRequestGroupAreaChange(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500">
                     <option value="">-- เลือกหัวข้อหลักก่อน --</option>
                   </select>
                 </div>
 
                 <div>
-                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">พื้นที่ย่อย (Sub-Area)</label>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่ย่อย</label>
                   <select id="reqWorkAreaSub" disabled onchange="App.updateRequestWorkAreaPreview()" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500">
                     <option value="">-- เลือกกลุ่มงานก่อน --</option>
                   </select>
                 </div>
               </div>
-              <div id="reqWorkAreaSubHint" class="text-[11px] text-slate-400 hidden"></div>
+              <div id="reqWorkAreaSubHint" class="text-[11px] text-slate-500 hidden"></div>
+            </div>
+          </div>
+
+          <!-- หัวข้อที่ 3: รายละเอียดของงาน -->
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div class="flex items-center gap-2">
+                <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">3</span>
+                <h2 class="font-bold text-slate-800 text-sm md:text-base">รายละเอียดของงาน</h2>
+              </div>
+              ${admin ? `
+                <button type="button" onclick="App.showAddEquipmentModal()" class="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition shrink-0">
+                  + เพิ่มรหัสกุญแจ
+                </button>
+              ` : ''}
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">หมายเลขเครื่องจักร / Tag No. <span class="text-red-500">*</span></label>
-                <input type="text" id="reqMachineTag" required placeholder="เช่น PUMP-P102, MCC-PANEL-03, V-105" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <label class="block text-xs font-semibold text-slate-700 mb-1">เครื่องจักร <span class="text-red-500">*</span></label>
+                <input type="text" id="reqMachineTag" required placeholder="เช่น เครื่องบรรจุ Line 1, Mixer 3, PUMP-P102" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
               </div>
 
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">เหตุผลและลักษณะงานซ่อมบำรุง <span class="text-red-500">*</span></label>
-                <input type="text" id="reqWorkDesc" required placeholder="เช่น ซ่อมเปลี่ยนซีลปั๊ม, บำรุงรักษามอเตอร์ประจำปี" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <label class="block text-xs font-semibold text-slate-700 mb-1">รหัสกุญแจ <span class="text-red-500">*</span></label>
+                <select id="reqLototoCode" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white" onchange="App.handleEquipmentSelectChange(this.value)">
+                  ${this.buildEquipmentSelectOptionsHtml(preselectedLototoCode)}
+                </select>
               </div>
             </div>
 
+            <div id="selectedEquipmentPreview" class="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-600 hidden"></div>
+
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-2">ชนิดของพลังงานที่ต้องตัดแยก (Hazardous Energy Sources) <span class="text-red-500">*</span></label>
-              <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 text-xs" onchange="App.triggerLiveCalculation()">
-                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
-                  <input type="checkbox" name="energyType" value="Electrical" class="w-4 h-4 rounded text-amber-600 focus:ring-amber-500" checked>
-                  <span class="font-medium text-slate-800">⚡ ไฟฟ้า (Electrical)</span>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">เหตุผลและลักษณะงานซ่อมบำรุง <span class="text-red-500">*</span></label>
+              <textarea id="reqWorkDesc" rows="2" required placeholder="เช่น ซ่อมเปลี่ยนซีลปั๊ม, ปรับตั้งเครื่องจักร, บำรุงรักษามอเตอร์ประจำรอบ" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500"></textarea>
+            </div>
+
+            <!-- Compact optional photo attachment -->
+            <div class="pt-2 border-t border-slate-100 space-y-2">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="text-xs font-semibold text-slate-600">📷 รูปถ่ายจุดล็อกหน้างาน (ไม่บังคับ)</span>
+                <label for="reqPhotoInput" class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold px-3 py-1 text-xs transition">
+                  <span>แนบหรือถ่ายภาพ</span>
+                  <input id="reqPhotoInput" type="file" accept="image/*" class="sr-only" onchange="App.handlePhotoSelected(event)">
                 </label>
-                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
-                  <input type="checkbox" name="energyType" value="Pneumatic" class="w-4 h-4 rounded text-amber-600 focus:ring-amber-500">
-                  <span class="font-medium text-slate-800">💨 ลม / นิวแมติก (Pneumatic)</span>
-                </label>
-                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
-                  <input type="checkbox" name="energyType" value="Hydraulic" class="w-4 h-4 rounded text-amber-600 focus:ring-amber-500">
-                  <span class="font-medium text-slate-800">🛢️ ไฮดรอลิก (Hydraulic)</span>
-                </label>
-                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
-                  <input type="checkbox" name="energyType" value="Chemical" class="w-4 h-4 rounded text-amber-600 focus:ring-amber-500">
-                  <span class="font-medium text-slate-800">☣️ สารเคมี (Chemical)</span>
-                </label>
-                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
-                  <input type="checkbox" name="energyType" value="Thermal" class="w-4 h-4 rounded text-amber-600 focus:ring-amber-500">
-                  <span class="font-medium text-slate-800">🔥 ความร้อน / ไอน้ำ (Thermal)</span>
-                </label>
+              </div>
+              <div id="photoPreviewContainer" class="hidden p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+                <div class="flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-3">
+                    <img id="photoPreviewImg" src="" alt="Isolation Preview" class="w-14 h-14 object-cover rounded-lg border border-slate-300">
+                    <div class="text-xs space-y-0.5">
+                      <div class="font-bold text-slate-800" id="photoFileName">photo.jpg</div>
+                      <div class="text-[11px] text-slate-500" id="photoFileSize"></div>
+                    </div>
+                  </div>
+                  <button type="button" onclick="App.clearSelectedPhoto()" class="px-2.5 py-1 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition">
+                    ลบรูป
+                  </button>
+                </div>
               </div>
             </div>
           </div>
 
-          <!-- Section 4: กำหนดเวลาและผลการคำนวณ -->
+          <!-- หัวข้อที่ 4: วันและเวลา -->
           <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
-            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div class="flex items-center gap-2">
                 <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">4</span>
-                <h2 class="font-bold text-slate-800 text-sm md:text-base">กำหนดวันเวลา และผลคำนวณความปลอดภัย</h2>
+                <h2 class="font-bold text-slate-800 text-sm md:text-base">วันและเวลา</h2>
               </div>
-              <span class="text-[11px] font-mono text-slate-400 bg-slate-100 px-2 py-0.5 rounded">English Engine</span>
+              <span class="text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-full">เชื่อมโยงกับเวลาคืนกุญแจอัตโนมัติ</span>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">วันเวลาเริ่มตัดแยกพลังงาน <span class="text-red-500">*</span></label>
-                <input type="datetime-local" id="reqStartTime" required value="${nowLocalIso}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" onchange="App.triggerLiveCalculation()">
+                <label class="block text-xs font-semibold text-slate-700 mb-1">วันและเวลาที่จะทำการยืมกุญแจ <span class="text-red-500">*</span></label>
+                <input type="datetime-local" id="reqStartTime" required value="${nowLocalIso}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" onchange="App.updateBorrowTimeDisplay()" oninput="App.updateBorrowTimeDisplay()">
               </div>
 
-              <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">วันเวลาคาดว่าจะแล้วเสร็จ <span class="text-red-500">*</span></label>
-                <input type="datetime-local" id="reqEndTime" required value="${endLocalIso}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" onchange="App.triggerLiveCalculation()">
-              </div>
-            </div>
-
-            <div id="liveCalculationCard" class="p-4 rounded-xl bg-gradient-to-r from-slate-50 to-amber-50/40 border border-slate-200">
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <div class="text-xs text-slate-500 font-medium">ระยะเวลาตัดแยกที่คำนวณได้:</div>
-                  <div id="calcDurationDisplay" class="text-lg font-bold text-slate-800 mt-0.5">4 ชั่วโมง</div>
+              <div class="p-3.5 rounded-xl bg-gradient-to-r from-slate-50 to-sky-50/60 border border-slate-200 text-xs space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-slate-500 font-medium">🔑 เวลายืมที่ระบุ:</span>
+                  <strong id="borrowTimeFormattedDisplay" class="text-slate-800">${now.toLocaleString('th-TH')}</strong>
                 </div>
-                <div>
-                  <div class="text-xs text-slate-500 font-medium">ระดับความเสี่ยง (Safety Risk Score):</div>
-                  <div id="calcRiskDisplay" class="flex items-center gap-2 mt-0.5"></div>
-                  <div id="calcGuidelineDisplay" class="text-[11px] text-slate-600 mt-1"></div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-slate-500 font-medium">🔄 เวลาคืนกุญแจ:</span>
+                  <span class="text-sky-700 font-semibold">บันทึกตอนนำกุญแจมาคืน</span>
+                </div>
+                <div class="text-[11px] text-slate-500 pt-1 border-t border-slate-200/70">
+                  ระบบจะคำนวณระยะเวลารวมที่นำกุญแจไปใช้งาน (เวลาคืน − เวลายืม) ให้อัตโนมัติในหน้า <strong>รายการ</strong>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Section 5: รูปถ่ายจุดตัดแยกพลังงาน (Azure Blob Storage) -->
-          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
-            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div class="flex items-center gap-2">
-                <span class="w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center">5</span>
-                <h2 class="font-bold text-slate-800 text-sm md:text-base">รูปถ่ายจุดตัดแยกพลังงาน</h2>
-              </div>
-              <span class="text-[11px] text-blue-600 font-semibold">Microsoft Azure Blob Storage</span>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">แนบรูปถ่ายจุดล็อกหน้างาน / ป้ายเตือน (รองรับกล้องมือถือ)</label>
-              <div class="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-slate-300 border-dashed rounded-xl hover:border-amber-400 transition bg-slate-50/50">
-                <div class="space-y-2 text-center">
-                  <div class="text-3xl">📷</div>
-                  <div class="flex text-xs text-slate-600 justify-center">
-                    <label for="reqPhotoInput" class="relative cursor-pointer bg-white rounded-md font-semibold text-amber-600 hover:text-amber-500 px-3 py-1.5 shadow-sm border border-slate-200">
-                      <span>ถ่ายภาพหรือเลือกไฟล์</span>
-                      <input id="reqPhotoInput" type="file" accept="image/*" class="sr-only" onchange="App.handlePhotoSelected(event)">
-                    </label>
-                  </div>
-                  <p class="text-[11px] text-slate-400">JPG, PNG, WEBP, HEIC สูงสุด 10MB</p>
-                </div>
-              </div>
-            </div>
-
-            <div id="photoPreviewContainer" class="hidden p-3 bg-slate-50 rounded-xl border border-slate-200">
-              <div class="flex items-center justify-between gap-3">
-                <div class="flex items-center gap-3">
-                  <img id="photoPreviewImg" src="" alt="Isolation Preview" class="w-20 h-20 object-cover rounded-lg border border-slate-300">
-                  <div class="text-xs space-y-1">
-                    <div class="font-bold text-slate-800" id="photoFileName">photo.jpg</div>
-                    <div class="text-[11px] text-slate-500" id="photoFileSize"></div>
-                    <div class="text-[11px] text-emerald-600 font-semibold">✓ พร้อมอัปโหลดขึ้น Azure Blob Storage เมื่อส่งคำขอ</div>
-                  </div>
-                </div>
-                <button type="button" onclick="App.clearSelectedPhoto()" class="px-2.5 py-1 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition">
-                  ลบรูป
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Section 6: ลายมือชื่อผู้ขอยืม และ ผู้อนุญาต -->
+          <!-- หัวข้อที่ 5: ลายมือชื่อผู้ขอยืม และผู้อนุญาต (บังคับ) -->
           <div id="borrowerSignatureSection" class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div class="flex items-center gap-2">
-                <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">6</span>
-                <h2 class="font-bold text-slate-800 text-sm md:text-base">ลงลายมือชื่อผู้ขอยืม และ ผู้อนุญาต</h2>
+                <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">5</span>
+                <h2 class="font-bold text-slate-800 text-sm md:text-base">ลายมือชื่อผู้ขอยืม และผู้อนุญาต <span class="text-red-500">(บังคับ)</span></h2>
               </div>
-              <span class="text-[11px] text-slate-500">ลงนามพร้อมกันในหน้านี้ หรือส่งรออนุมัติภายหลัง</span>
+              <span class="text-[11px] font-semibold text-rose-600 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full">จำเป็นต้องลงนามทั้ง 2 ฝ่าย</span>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1795,11 +1931,11 @@ const App = {
 
               <div class="p-4 rounded-xl border border-emerald-200 bg-emerald-50/30 space-y-2.5">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-bold text-slate-800">✍️ ลายมือชื่อผู้อนุญาต (ไม่บังคับ)</span>
+                  <span class="text-xs font-bold text-slate-800">✍️ ลายมือชื่อผู้อนุญาต <span class="text-red-500">*</span></span>
                   <span id="authorizerSignStatus" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">ยังไม่ได้เซ็นชื่อ</span>
                 </div>
                 <div class="flex items-center justify-between gap-2 text-xs text-slate-600">
-                  <select id="reqAuthorizerId" onchange="App.handleAuthorizerChange()" class="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                  <select id="reqAuthorizerId" required onchange="App.handleAuthorizerChange()" class="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
                     ${authorizerOptions.length === 0
                       ? '<option value="">-- ยังไม่มี Admin ผู้อนุมัติในระบบ --</option>'
                       : authorizerOptions.map(u => `<option value="${escapeHtml(u.id)}" ${defaultAuthorizer && defaultAuthorizer.id === u.id ? 'selected' : ''}>${escapeHtml(u.name)} (${escapeHtml(u.position)})</option>`).join('')
@@ -1810,11 +1946,11 @@ const App = {
                   </button>
                 </div>
                 <canvas id="authorizerSignatureCanvas" width="600" height="180" style="touch-action: none;" class="w-full h-36 bg-white rounded-xl border-2 border-dashed border-slate-300 hover:border-emerald-400 cursor-crosshair transition"></canvas>
-                <input type="text" id="reqAuthorizerComment" placeholder="หมายเหตุหัวหน้างาน / เจ้าของพื้นที่ (ถ้ามี)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <input type="text" id="reqAuthorizerComment" placeholder="หมายเหตุผู้อนุญาต (ถ้ามี)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
                 <div id="reqAuthorizerPasswordWrap" class="${needsAuthorizerPassword && authorizerOptions.length > 0 ? '' : 'hidden'}">
-                  <input type="password" id="reqAuthorizerPassword" placeholder="รหัสผ่านผู้อนุญาต (จำเป็นเฉพาะกรณีลงนามอนุมัติทันที)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-emerald-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                  <input type="password" id="reqAuthorizerPassword" ${needsAuthorizerPassword && authorizerOptions.length > 0 ? 'required' : ''} placeholder="รหัสผ่านผู้อนุญาตเพื่อยืนยันการลงนาม *" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-emerald-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
                 </div>
-                <p class="text-[11px] text-slate-500 text-center">เว้นว่างเพื่อส่งให้ Admin อนุมัติในศูนย์อนุมัติ หรือลงนามพร้อมยืนยันรหัสผ่านเพื่ออนุมัติทันที</p>
+                <p class="text-[11px] text-slate-500 text-center">บังคับลงลายมือชื่อผู้อนุญาตก่อนยืนยันการเบิกกุญแจ</p>
               </div>
             </div>
           </div>
@@ -1824,7 +1960,7 @@ const App = {
               ยกเลิก
             </button>
             <button type="submit" id="submitReqBtn" class="px-6 py-2.5 text-sm font-bold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-xl shadow-lg transition flex items-center gap-2">
-              <span>🚀 ยืนยันการส่งคำขออนุมัติ</span>
+              <span>🚀 ยืนยันการขออนุมัติยืม LOTOTO</span>
             </button>
           </div>
         </form>
@@ -1844,16 +1980,39 @@ const App = {
     if (preselectedLototoCode) {
       this.handleEquipmentSelectChange(preselectedLototoCode);
     }
-    this.triggerLiveCalculation();
+    this.updateBorrowTimeDisplay();
+  },
+
+  buildEquipmentSelectOptionsHtml(selectedCode = null) {
+    return [
+      `<option value="">${this.equipment.length === 0 ? '-- ยังไม่มีรหัสกุญแจในคลัง --' : '-- กรุณาเลือกรหัสกุญแจ LOTOTO --'}</option>`,
+      ...this.equipment.map(eq => `
+        <option value="${escapeHtml(eq.lototo_code)}" ${selectedCode === eq.lototo_code ? 'selected' : ''} ${eq.equipment_status !== 'AVAILABLE' ? 'disabled' : ''}>
+          ${escapeHtml(eq.lototo_code)} - ${escapeHtml(eq.name)} (${eq.equipment_status === 'AVAILABLE' ? 'พร้อมใช้งาน' : 'ไม่ว่าง: ' + escapeHtml(eq.equipment_status)})
+        </option>
+      `)
+    ].join('');
+  },
+
+  updateBorrowTimeDisplay() {
+    const startInput = document.getElementById('reqStartTime');
+    const display = document.getElementById('borrowTimeFormattedDisplay');
+    if (!startInput || !display || !startInput.value) return;
+    const d = new Date(startInput.value);
+    if (!Number.isNaN(d.getTime())) {
+      display.innerText = d.toLocaleString('th-TH');
+    }
   },
 
   handleAuthorizerChange() {
     const select = document.getElementById('reqAuthorizerId');
     const wrap = document.getElementById('reqAuthorizerPasswordWrap');
+    const pwdInput = document.getElementById('reqAuthorizerPassword');
     if (!select || !wrap) return;
     const selectedId = select.value;
     const needsPwd = Boolean(selectedId && this.currentUser && selectedId !== this.currentUser.id);
     wrap.classList.toggle('hidden', !needsPwd);
+    if (pwdInput) pwdInput.required = needsPwd;
   },
 
   handleRequestMainAreaChange(mainCode, preselectGroup = null, preselectSubId = null) {
@@ -1956,9 +2115,39 @@ const App = {
     }
   },
 
+  renderQuickWorkAreaModalList(groupCode) {
+    const subs = this.workAreas.filter(w => w.sub_group === groupCode);
+    if (subs.length === 0) {
+      return `
+        <div class="text-center py-5 px-3 border-2 border-dashed border-slate-200 rounded-xl bg-slate-50/60 text-xs text-slate-400">
+          ยังไม่มีพื้นที่ย่อยใน ${escapeHtml(groupCode)}
+        </div>
+      `;
+    }
+    return `
+      <div class="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
+        ${subs.map((sub, idx) => `
+          <div class="flex items-center justify-between gap-2 p-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-5 h-5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold flex items-center justify-center shrink-0">${idx + 1}</span>
+              <span class="font-semibold text-slate-800 truncate">${escapeHtml(sub.name)}</span>
+            </div>
+            <button
+              type="button"
+              onclick="App.deleteSubAreaFromQuickModal('${escapeHtml(sub.id)}')"
+              class="px-2 py-0.5 text-[11px] font-semibold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition shrink-0"
+            >
+              🗑️ ลบ
+            </button>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  },
+
   showQuickAddWorkAreaModal(defaultGroup = '') {
     if (!this.isAdmin()) {
-      this.showToast('เฉพาะ Admin เท่านั้นที่เพิ่มพื้นที่ย่อยได้', 'info');
+      this.showToast('เฉพาะ Admin เท่านั้นที่เพิ่มหรือลบพื้นที่ย่อยได้', 'info');
       return;
     }
 
@@ -1972,39 +2161,50 @@ const App = {
     modal.innerHTML = `
       <div class="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl modal-content-animated space-y-4">
         <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-          <h3 class="font-bold text-slate-800 text-base">เพิ่มพื้นที่ย่อยใหม่</h3>
+          <div>
+            <h3 class="font-bold text-slate-800 text-base">🏭 จัดการพื้นที่ย่อย (เพิ่ม / ลบ)</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">เลือกกลุ่มงานแล้วเพิ่มหรือลบพื้นที่ย่อยได้ทันที</p>
+          </div>
           <button onclick="document.getElementById('quickWorkAreaModal').remove()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
         </div>
 
         <form class="space-y-3" onsubmit="App.saveQuickAddWorkArea(event)">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">กลุ่มงาน (PD1 / PD2) <span class="text-red-500">*</span></label>
-            <select id="quickSubAreaGroup" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+            <select id="quickSubAreaGroup" required onchange="App.handleQuickWorkAreaGroupChange(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
               <optgroup label="PD1">
                 <option value="PD1 Pack" ${currentSelectedGroup === 'PD1 Pack' ? 'selected' : ''}>PD1 Pack</option>
                 <option value="PD1 Mix" ${currentSelectedGroup === 'PD1 Mix' ? 'selected' : ''}>PD1 Mix</option>
+                <option value="ท้ายไลน์ 1" ${currentSelectedGroup === 'ท้ายไลน์ 1' ? 'selected' : ''}>ท้ายไลน์ 1</option>
               </optgroup>
               <optgroup label="PD2">
                 <option value="PD2 Pack" ${currentSelectedGroup === 'PD2 Pack' ? 'selected' : ''}>PD2 Pack</option>
                 <option value="PD2 Mix" ${currentSelectedGroup === 'PD2 Mix' ? 'selected' : ''}>PD2 Mix</option>
+                <option value="ท้ายไลน์ 2" ${currentSelectedGroup === 'ท้ายไลน์ 2' ? 'selected' : ''}>ท้ายไลน์ 2</option>
               </optgroup>
             </select>
           </div>
 
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อพื้นที่ย่อย <span class="text-red-500">*</span></label>
-            <input type="text" id="quickSubAreaName" required maxlength="120" placeholder="ระบุชื่อพื้นที่ย่อยที่ต้องการเพิ่ม" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
-          </div>
-
-          <div class="flex items-center justify-end gap-2 pt-2">
-            <button type="button" onclick="document.getElementById('quickWorkAreaModal').remove()" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200">
-              ยกเลิก
-            </button>
-            <button type="submit" id="quickSubAreaSaveBtn" class="px-4 py-2 text-xs font-bold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-xl shadow">
-              + บันทึกพื้นที่ย่อย
+          <div class="flex items-center gap-2">
+            <input type="text" id="quickSubAreaName" required maxlength="120" placeholder="พิมพ์ชื่อพื้นที่ย่อยใหม่..." class="flex-1 min-w-0 px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+            <button type="submit" id="quickSubAreaSaveBtn" class="px-3.5 py-2 text-xs font-bold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-xl shadow shrink-0">
+              + เพิ่ม
             </button>
           </div>
         </form>
+
+        <div class="space-y-1.5">
+          <div class="text-xs font-semibold text-slate-600">รายการพื้นที่ย่อยในกลุ่มนี้</div>
+          <div id="quickWorkAreaListContainer">
+            ${this.renderQuickWorkAreaModalList(currentSelectedGroup)}
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-2 border-t border-slate-100">
+          <button type="button" onclick="document.getElementById('quickWorkAreaModal').remove()" class="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800">
+            เสร็จสิ้น
+          </button>
+        </div>
       </div>
     `;
 
@@ -2012,16 +2212,22 @@ const App = {
     setTimeout(() => document.getElementById('quickSubAreaName')?.focus(), 30);
   },
 
+  handleQuickWorkAreaGroupChange(groupCode) {
+    const listEl = document.getElementById('quickWorkAreaListContainer');
+    if (listEl) listEl.innerHTML = this.renderQuickWorkAreaModalList(groupCode);
+  },
+
   async saveQuickAddWorkArea(e) {
     e.preventDefault();
     const subGroup = document.getElementById('quickSubAreaGroup')?.value;
-    const name = document.getElementById('quickSubAreaName')?.value.trim();
+    const nameInput = document.getElementById('quickSubAreaName');
+    const name = nameInput ? nameInput.value.trim() : '';
     const btn = document.getElementById('quickSubAreaSaveBtn');
     if (!subGroup || !name) return;
 
     if (btn) {
       btn.disabled = true;
-      btn.innerText = 'กำลังบันทึก...';
+      btn.innerText = 'กำลังเพิ่ม...';
     }
 
     try {
@@ -2031,9 +2237,12 @@ const App = {
         return;
       }
 
-      document.getElementById('quickWorkAreaModal')?.remove();
+      if (nameInput) nameInput.value = '';
       this.showToast(res.message || 'เพิ่มพื้นที่ย่อยสำเร็จ', 'success');
       await this.refreshData();
+
+      const listEl = document.getElementById('quickWorkAreaListContainer');
+      if (listEl) listEl.innerHTML = this.renderQuickWorkAreaModalList(subGroup);
 
       if (this.currentTab === 'request' && res.workArea) {
         const mainSel = document.getElementById('reqWorkAreaMain');
@@ -2042,10 +2251,34 @@ const App = {
           this.handleRequestMainAreaChange(res.workArea.main_area, res.workArea.sub_group, res.workArea.id);
         }
       }
+      setTimeout(() => document.getElementById('quickSubAreaName')?.focus(), 30);
     } finally {
       if (btn) {
         btn.disabled = false;
-        btn.innerText = '+ บันทึกพื้นที่ย่อย';
+        btn.innerText = '+ เพิ่ม';
+      }
+    }
+  },
+
+  async deleteSubAreaFromQuickModal(areaId) {
+    if (!this.isAdmin()) return;
+    const groupCode = document.getElementById('quickSubAreaGroup')?.value || 'PD1 Pack';
+    const res = await window.ApiClient.deleteWorkArea(areaId);
+    if (!res.success) {
+      this.showToast(res.message || 'ไม่สามารถลบพื้นที่ย่อยได้', 'info');
+      return;
+    }
+    this.showToast(res.message || 'ลบพื้นที่ย่อยเรียบร้อยแล้ว', 'success');
+    await this.refreshData();
+
+    const listEl = document.getElementById('quickWorkAreaListContainer');
+    if (listEl) listEl.innerHTML = this.renderQuickWorkAreaModalList(groupCode);
+
+    if (this.currentTab === 'request') {
+      const currentGroup = document.getElementById('reqWorkAreaGroup')?.value;
+      const currentSub = document.getElementById('reqWorkAreaSub')?.value;
+      if (currentGroup) {
+        this.handleRequestGroupAreaChange(currentGroup, currentSub === areaId ? null : currentSub);
       }
     }
   },
@@ -2149,10 +2382,9 @@ const App = {
   async handleRequestSubmit(e) {
     e.preventDefault();
 
-    const startVal = document.getElementById('reqStartTime').value;
-    const endVal = document.getElementById('reqEndTime').value;
-    if (new Date(endVal).getTime() <= new Date(startVal).getTime()) {
-      this.showToast('วันเวลาคาดว่าจะแล้วเสร็จต้องมากกว่าวันเวลาเริ่มตัดแยก', 'info');
+    const startVal = document.getElementById('reqStartTime')?.value;
+    if (!startVal || Number.isNaN(new Date(startVal).getTime())) {
+      this.showToast('กรุณาระบุวันและเวลาที่จะทำการยืมกุญแจให้ถูกต้อง', 'info');
       return;
     }
 
@@ -2160,7 +2392,7 @@ const App = {
     const workAreaGroup = document.getElementById('reqWorkAreaGroup')?.value || '';
     const workAreaSubId = document.getElementById('reqWorkAreaSub')?.value || '';
     if (!workAreaMain || !workAreaGroup) {
-      this.showToast('กรุณาเลือกพื้นที่การทำงาน (PD1 / PD2 และ Pack / Mix)', 'info');
+      this.showToast('กรุณาเลือกพื้นที่การทำงาน (PD1 / PD2 และกลุ่มงาน)', 'info');
       return;
     }
     const groupSubs = this.workAreas.filter(w => w.sub_group === workAreaGroup);
@@ -2169,36 +2401,36 @@ const App = {
       return;
     }
 
-    const energyCheckboxes = document.querySelectorAll('input[name="energyType"]:checked');
-    const energies = Array.from(energyCheckboxes).map(c => c.value);
-    if (energies.length === 0) {
-      this.showToast('กรุณาเลือกชนิดพลังงานอันตรายอย่างน้อย 1 รายการ', 'info');
-      return;
-    }
-
     if (!SignaturePadManager.hasSignature('borrowerSignatureCanvas')) {
-      this.showToast('กรุณาลงลายมือชื่อผู้ขอยืมก่อนส่งคำขอ', 'info');
+      this.showToast('กรุณาลงลายมือชื่อผู้ขอยืมก่อนส่งคำขอ (บังคับ)', 'info');
       document.getElementById('borrowerSignatureSection')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
 
-    const hasAuthorizerSign = SignaturePadManager.hasSignature('authorizerSignatureCanvas');
     const authorizerId = document.getElementById('reqAuthorizerId')?.value || null;
-    const approverPassword = document.getElementById('reqAuthorizerPassword')?.value || '';
-
-    if (hasAuthorizerSign && !authorizerId) {
-      this.showToast('กรุณาเลือกผู้อนุญาตในระบบก่อนลงนามอนุมัติทันที', 'info');
+    if (!authorizerId) {
+      this.showToast('กรุณาเลือกผู้อนุญาตในระบบ (บังคับ)', 'info');
+      document.getElementById('borrowerSignatureSection')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-    if (hasAuthorizerSign && authorizerId !== this.currentUser.id && !approverPassword) {
-      this.showToast('กรุณากรอกรหัสผ่านของผู้อนุญาตเพื่อยืนยันการอนุมัติทันที', 'info');
+
+    if (!SignaturePadManager.hasSignature('authorizerSignatureCanvas')) {
+      this.showToast('กรุณาลงลายมือชื่อผู้อนุญาตก่อนส่งคำขอ (บังคับ)', 'info');
+      document.getElementById('borrowerSignatureSection')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
+    const approverPassword = document.getElementById('reqAuthorizerPassword')?.value || '';
+    if (authorizerId !== this.currentUser.id && !approverPassword) {
+      this.showToast('กรุณากรอกรหัสผ่านของผู้อนุญาตเพื่อยืนยันการลงนาม', 'info');
+      document.getElementById('reqAuthorizerPassword')?.focus();
       return;
     }
 
     const btn = document.getElementById('submitReqBtn');
     if (btn) {
       btn.disabled = true;
-      btn.innerText = 'กำลังบันทึกข้อมูลและอัปโหลด...';
+      btn.innerText = 'กำลังบันทึกข้อมูลการยืมกุญแจ...';
     }
 
     try {
@@ -2212,9 +2444,10 @@ const App = {
       const targetEq = this.equipment.find(eq => eq.lototo_code === code);
       const eqName = targetEq ? targetEq.name : code;
       const borrowerSignature = SignaturePadManager.getDataUrl('borrowerSignatureCanvas');
-      const authorizerSignature = hasAuthorizerSign ? SignaturePadManager.getDataUrl('authorizerSignatureCanvas') : null;
-      const authorizerUser = authorizerId ? this.approvers.find(u => u.id === authorizerId) : null;
+      const authorizerSignature = SignaturePadManager.getDataUrl('authorizerSignatureCanvas');
+      const authorizerUser = this.approvers.find(u => u.id === authorizerId) || null;
       const authorizerComment = document.getElementById('reqAuthorizerComment')?.value || '';
+      const startIso = new Date(startVal).toISOString();
       const nowIso = new Date().toISOString();
 
       const payload = {
@@ -2228,26 +2461,25 @@ const App = {
         work_area_main: workAreaMain || null,
         work_area_group: workAreaGroup || null,
         work_description: desc,
-        energy_types: energies,
-        start_time: new Date(startVal).toISOString(),
-        expected_end_time: new Date(endVal).toISOString(),
+        energy_types: [],
+        start_time: startIso,
         photo_name: this.selectedPhotoName,
         photo_mime_type: this.selectedPhotoMimeType,
         photo_base64: this.selectedPhotoBase64,
         borrower_signature: borrowerSignature,
         borrower_signed_at: nowIso,
-        approval_status: hasAuthorizerSign ? 'APPROVED' : 'PENDING',
-        approver_id: hasAuthorizerSign && authorizerUser ? authorizerUser.id : null,
-        approver_password: hasAuthorizerSign ? approverPassword : null,
-        approver_comment: hasAuthorizerSign ? (authorizerComment || 'ลงนามอนุญาตพร้อมผู้ขอยืม') : null,
+        approval_status: 'APPROVED',
+        approver_id: authorizerUser ? authorizerUser.id : authorizerId,
+        approver_password: approverPassword || null,
+        approver_comment: authorizerComment || 'ลงนามอนุญาตยืมกุญแจพร้อมผู้ขอยืม',
         lender_signature: authorizerSignature,
-        lender_signed_at: hasAuthorizerSign ? nowIso : null
+        lender_signed_at: nowIso
       };
 
       const res = await window.ApiClient.createRequest(payload);
       if (res.success) {
         this.clearSelectedPhoto();
-        this.showToast(res.message || 'ยื่นคำขออนุมัติใช้งาน LOTOTO เรียบร้อยแล้ว!', 'success');
+        this.showToast(res.message || 'บันทึกการขออนุมัติยืม LOTOTO เรียบร้อยแล้ว!', 'success');
         await this.refreshData();
         this.navigateTo(this.isAdmin() ? 'approvals' : 'dashboard');
       } else {
@@ -2258,7 +2490,7 @@ const App = {
     } finally {
       if (btn) {
         btn.disabled = false;
-        btn.innerHTML = '<span>🚀 ยืนยันการส่งคำขออนุมัติ</span>';
+        btn.innerHTML = '<span>🚀 ยืนยันการขออนุมัติยืม LOTOTO</span>';
       }
     }
   },
@@ -2550,9 +2782,11 @@ const App = {
               <option value="PD1" ${this.activeApprovalAreaFilter === 'PD1' ? 'selected' : ''}>PD1 (ทั้งหมด)</option>
               <option value="PD1 Pack" ${this.activeApprovalAreaFilter === 'PD1 Pack' ? 'selected' : ''}>PD1 › PD1 Pack</option>
               <option value="PD1 Mix" ${this.activeApprovalAreaFilter === 'PD1 Mix' ? 'selected' : ''}>PD1 › PD1 Mix</option>
+              <option value="ท้ายไลน์ 1" ${this.activeApprovalAreaFilter === 'ท้ายไลน์ 1' ? 'selected' : ''}>PD1 › ท้ายไลน์ 1</option>
               <option value="PD2" ${this.activeApprovalAreaFilter === 'PD2' ? 'selected' : ''}>PD2 (ทั้งหมด)</option>
               <option value="PD2 Pack" ${this.activeApprovalAreaFilter === 'PD2 Pack' ? 'selected' : ''}>PD2 › PD2 Pack</option>
               <option value="PD2 Mix" ${this.activeApprovalAreaFilter === 'PD2 Mix' ? 'selected' : ''}>PD2 › PD2 Mix</option>
+              <option value="ท้ายไลน์ 2" ${this.activeApprovalAreaFilter === 'ท้ายไลน์ 2' ? 'selected' : ''}>PD2 › ท้ายไลน์ 2</option>
             </select>
           </div>
         </div>
@@ -2608,18 +2842,19 @@ const App = {
                         </td>
                         <td class="py-3 px-3 space-y-0.5">
                           <div>ผู้เบิก: <strong class="text-slate-800">${escapeHtml(req.name)}</strong> <span class="text-slate-400">(${escapeHtml(req.position)})</span></div>
-                          <div class="text-[11px] text-slate-500">ขอเบิก: ${new Date(req.created_at).toLocaleString('th-TH')}</div>
-                          ${req.approver_name ? `<div class="text-[11px] text-emerald-700">ผู้จ่าย: <strong>${escapeHtml(req.approver_name)}</strong>${req.approved_at ? ` • ${new Date(req.approved_at).toLocaleString('th-TH')}` : ''}</div>` : `<div class="text-[11px] text-amber-600">รอผู้อนุมัติจ่ายกุญแจ</div>`}
+                          <div class="text-[11px] text-slate-600">🔑 เวลายืม: <strong>${new Date(req.start_time).toLocaleString('th-TH')}</strong></div>
+                          ${req.approver_name ? `<div class="text-[11px] text-emerald-700">ผู้อนุญาต: <strong>${escapeHtml(req.approver_name)}</strong></div>` : `<div class="text-[11px] text-amber-600">รอผู้อนุมัติจ่ายกุญแจ</div>`}
                           ${borrowDone !== null ? `<div class="text-[10px] text-emerald-700 font-semibold">เช็คลิสต์เบิก: ${borrowDone}/${req.borrow_checklist.length}</div>` : ''}
                         </td>
                         <td class="py-3 px-3 space-y-0.5">
-                          <div class="text-[11px] text-slate-500">กำหนดคืน: ${new Date(req.expected_end_time).toLocaleString('th-TH')}</div>
                           ${req.approval_status === 'RETURNED' ? `
                             <div class="text-[11px] text-sky-700">ผู้รับคืน: <strong>${escapeHtml(req.return_receiver_name || '-')}</strong></div>
-                            ${req.actual_return_time ? `<div class="text-[11px] text-sky-600 font-semibold">คืนจริง: ${new Date(req.actual_return_time).toLocaleString('th-TH')}</div>` : ''}
+                            ${req.actual_return_time ? `<div class="text-[11px] text-sky-600 font-semibold">🔄 เวลาคืน: ${new Date(req.actual_return_time).toLocaleString('th-TH')}</div>` : ''}
+                            ${req.actual_return_time ? `<div class="inline-block mt-0.5 px-2 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-200 text-[10px] font-bold">⏱️ รวมเวลายืม–คืน: ${escapeHtml(formatBorrowReturnDurationTh(req.start_time, req.actual_return_time))}</div>` : ''}
                             ${returnDone !== null ? `<div class="text-[10px] text-sky-700 font-semibold">เช็คลิสต์คืน: ${returnDone}/${req.return_checklist.length}</div>` : ''}
                           ` : req.approval_status === 'APPROVED' ? `
                             <div class="text-[11px] font-semibold text-amber-700">ยังไม่ได้คืนกุญแจ</div>
+                            <div class="inline-block mt-0.5 px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold">⏱️ นำกุญแจไปแล้ว: ${escapeHtml(formatBorrowReturnDurationTh(req.start_time))}</div>
                           ` : `<div class="text-[11px] text-slate-400">-</div>`}
                         </td>
                         <td class="py-3 px-3">
@@ -2730,21 +2965,25 @@ const App = {
                         <div>
                           <span class="text-[10px] font-bold uppercase tracking-wide text-amber-700">🔑 ข้อมูลการเบิกกุญแจ</span>
                           <div class="text-slate-700 mt-0.5">ผู้เบิก: <strong class="text-slate-900">${escapeHtml(req.name)}</strong> (${escapeHtml(req.position)})</div>
-                          <div class="text-[11px] text-slate-500">ขอเบิกเมื่อ: ${new Date(req.created_at).toLocaleString('th-TH')}${req.approved_at ? ` • อนุมัติจ่าย: ${new Date(req.approved_at).toLocaleString('th-TH')}` : ''}</div>
+                          <div class="text-[11px] text-slate-600">เวลายืมกุญแจ: <strong class="text-slate-800">${new Date(req.start_time).toLocaleString('th-TH')}</strong>${req.approver_name ? ` • ผู้อนุญาต: <strong>${escapeHtml(req.approver_name)}</strong>` : ''}</div>
                         </div>
                       </div>
                       <div class="bg-white rounded-xl border border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <span class="text-[10px] font-bold uppercase tracking-wide text-sky-700">🔄 ข้อมูลการคืนกุญแจ</span>
+                          <span class="text-[10px] font-bold uppercase tracking-wide text-sky-700">🔄 ข้อมูลการคืนกุญแจ & เวลาใช้งาน</span>
                           <div class="text-slate-700 mt-0.5">
                             ${req.approval_status === 'RETURNED'
-                              ? `ผู้ตรวจรับคืน: <strong class="text-sky-800">${escapeHtml(req.return_receiver_name || '-')}</strong>`
+                              ? `ผู้ตรวจรับคืน: <strong class="text-sky-800">${escapeHtml(req.return_receiver_name || '-')}</strong>${req.actual_return_time ? ` • คืนเมื่อ: <strong>${new Date(req.actual_return_time).toLocaleString('th-TH')}</strong>` : ''}`
                               : req.approval_status === 'APPROVED'
-                                ? `<span class="text-amber-700 font-semibold">สถานะ: กุญแจอยู่ระหว่างนำไปล็อก (ยังไม่คืน)</span>`
+                                ? `<span class="text-amber-700 font-semibold">กำลังนำกุญแจไปใช้งาน (ยังไม่คืน)</span>`
                                 : `<span class="text-slate-400">สถานะ: ยังไม่ได้เบิกจ่ายกุญแจ</span>`}
                           </div>
-                          <div class="text-[11px] text-slate-500">
-                            กำหนดคืน: ${new Date(req.expected_end_time).toLocaleString('th-TH')}${req.actual_return_time ? ` • <strong class="text-sky-700">คืนจริง: ${new Date(req.actual_return_time).toLocaleString('th-TH')}</strong>` : ''}
+                          <div class="text-[11px] mt-0.5">
+                            ${req.approval_status === 'RETURNED' && req.actual_return_time
+                              ? `<span class="inline-block px-2 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-200 font-bold">⏱️ ระยะเวลาที่เอาไป–เอามาคืน: ${escapeHtml(formatBorrowReturnDurationTh(req.start_time, req.actual_return_time))}</span>`
+                              : req.approval_status === 'APPROVED'
+                                ? `<span class="inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200 font-bold">⏱️ นำกุญแจไปแล้ว: ${escapeHtml(formatBorrowReturnDurationTh(req.start_time))}</span>`
+                                : `<span class="text-slate-400">คำนวณระยะเวลารวมอัตโนมัติเมื่อคืนกุญแจ</span>`}
                           </div>
                         </div>
                       </div>
@@ -2752,11 +2991,11 @@ const App = {
 
                     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
                       <div>📍 พื้นที่รับผิดชอบ: <span>${escapeHtml(req.responsible_area)}</span></div>
-                      <div>⏱️ ระยะเวลา: <strong class="text-slate-700">${dur.resultTh ? escapeHtml(dur.resultTh.formattedDuration) : escapeHtml(req.estimated_duration_hours) + ' ชม.'}</strong></div>
-                      <div>🛡️ Risk: <strong class="text-slate-700">${req.risk_score || 0}/100 (${escapeHtml(req.risk_level || 'LOW')})</strong></div>
-                      <div class="flex items-center gap-1 flex-wrap">
-                        ${energies.map(e => `<span class="bg-white border border-slate-200 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-medium">⚡ ${escapeHtml(e)}</span>`).join('')}
-                      </div>
+                      ${energies.length > 0 ? `
+                        <div class="flex items-center gap-1 flex-wrap">
+                          ${energies.map(e => `<span class="bg-white border border-slate-200 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-medium">⚡ ${escapeHtml(e)}</span>`).join('')}
+                        </div>
+                      ` : ''}
                     </div>
                   </div>
 
@@ -2939,9 +3178,9 @@ const App = {
                             ` : `<span class="text-[10px] text-slate-400 italic">ไม่มีลายเซ็น</span>`}
                           </div>
                         ` : req.approval_status === 'APPROVED' ? `
-                          <div class="text-[11px] text-slate-500 flex items-center justify-between">
-                            <span>กำหนดคืนคาดการณ์:</span>
-                            <strong class="text-slate-700">${new Date(req.expected_end_time).toLocaleString('th-TH')}</strong>
+                          <div class="text-[11px] text-slate-600 flex items-center justify-between gap-2 flex-wrap">
+                            <span>🔑 ยืมตั้งแต่: <strong>${new Date(req.start_time).toLocaleString('th-TH')}</strong></span>
+                            <span class="font-bold text-amber-700">⏱️ ยืมไปแล้ว ${escapeHtml(formatBorrowReturnDurationTh(req.start_time))}</span>
                           </div>
                           <button type="button" onclick="App.openApprovalActionModal('${escapeHtml(req.id)}', 'RETURN')" class="w-full px-4 py-2.5 text-xs font-bold text-white bg-sky-600 hover:bg-sky-500 rounded-xl shadow transition flex items-center justify-center gap-1.5">
                             <span>🔄 ยืนยันเช็คลิสต์และรับคืนกุญแจ</span>
@@ -3410,8 +3649,34 @@ const App = {
           <div>รหัสกุญแจ LOTOTO: <strong class="font-mono text-amber-800">${escapeHtml(req.lototo_code)}</strong> (${escapeHtml(req.equipment_name)})</div>
           <div>ผู้ขอยืม: <strong>${escapeHtml(req.name)}</strong> (${escapeHtml(req.position)})</div>
           <div>เครื่องจักร: <strong>${escapeHtml(req.target_machine_tag)}</strong></div>
-          ${req.work_area_label ? `<div class="sm:col-span-2">พื้นที่การทำงาน: <strong class="text-amber-800">${escapeHtml(req.work_area_label)}</strong></div>` : ''}
+          <div>เวลายืมกุญแจ: <strong class="text-slate-800">${new Date(req.start_time).toLocaleString('th-TH')}</strong></div>
+          ${req.work_area_label ? `<div>พื้นที่การทำงาน: <strong class="text-amber-800">${escapeHtml(req.work_area_label)}</strong></div>` : ''}
         </div>
+
+        ${action === 'RETURN' ? `
+          <div class="p-3.5 rounded-xl border border-sky-200 bg-sky-50/40 space-y-2.5">
+            <div class="text-xs font-bold text-sky-900">⏱️ คำนวณเวลาการยืมและนำกุญแจมาคืน</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">วันและเวลาที่นำกุญแจมาคืน <span class="text-red-500">*</span></label>
+                <input
+                  type="datetime-local"
+                  id="modalReturnTimeInput"
+                  required
+                  value="${toLocalDateTimeInputValue(new Date())}"
+                  onchange="App.updateReturnDurationPreview('${escapeHtml(req.id)}')"
+                  oninput="App.updateReturnDurationPreview('${escapeHtml(req.id)}')"
+                  class="w-full px-3 py-2 text-xs md:text-sm rounded-xl border border-sky-300 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                >
+              </div>
+              <div class="bg-white p-2.5 rounded-xl border border-sky-200 text-xs space-y-1">
+                <div class="text-[11px] text-slate-500">🔑 ยืมเมื่อ: <strong class="text-slate-800">${new Date(req.start_time).toLocaleString('th-TH')}</strong></div>
+                <div class="text-[11px] text-slate-500">ระยะเวลาที่เอาไป–เอามาคืน:</div>
+                <div id="modalReturnDurationDisplay" class="text-sm font-extrabold text-sky-700">${escapeHtml(formatBorrowReturnDurationTh(req.start_time, new Date()))}</div>
+              </div>
+            </div>
+          </div>
+        ` : ''}
 
         ${needsChecklist ? `
           <div class="p-3.5 rounded-xl border ${action === 'APPROVE' ? 'border-amber-200 bg-amber-50/30' : 'border-sky-200 bg-sky-50/30'} space-y-2.5">
@@ -3496,6 +3761,23 @@ const App = {
     SignaturePadManager.init('lenderSignatureCanvas', 'lenderSignStatus');
   },
 
+  updateReturnDurationPreview(requestId) {
+    const req = this.requests.find(r => r.id === requestId);
+    const input = document.getElementById('modalReturnTimeInput');
+    const display = document.getElementById('modalReturnDurationDisplay');
+    if (!req || !input || !display || !input.value) return;
+    const retDate = new Date(input.value);
+    const startDate = new Date(req.start_time);
+    if (Number.isNaN(retDate.getTime())) return;
+    if (retDate.getTime() < startDate.getTime()) {
+      display.className = 'text-xs font-bold text-rose-600';
+      display.innerText = '⚠️ เวลาคืนต้องไม่น้อยกว่าเวลายืม';
+    } else {
+      display.className = 'text-sm font-extrabold text-sky-700';
+      display.innerText = formatBorrowReturnDurationTh(req.start_time, retDate);
+    }
+  },
+
   async confirmRequestAction(requestId, action) {
     if (!this.isAdmin()) {
       this.showToast('เฉพาะ Admin เท่านั้น', 'info');
@@ -3506,6 +3788,24 @@ const App = {
 
     const phase = action === 'RETURN' ? 'RETURN' : 'BORROW';
     let checklistPayload = null;
+    let returnTimeIso = null;
+
+    if (action === 'RETURN') {
+      const req = this.requests.find(r => r.id === requestId);
+      const returnInput = document.getElementById('modalReturnTimeInput');
+      if (returnInput && returnInput.value) {
+        const retDate = new Date(returnInput.value);
+        if (Number.isNaN(retDate.getTime())) {
+          this.showToast('รูปแบบวันและเวลาที่คืนกุญแจไม่ถูกต้อง', 'info');
+          return;
+        }
+        if (req && retDate.getTime() < new Date(req.start_time).getTime()) {
+          this.showToast('วันและเวลาที่คืนกุญแจต้องไม่น้อยกว่าวันและเวลาที่ทำการยืม', 'info');
+          return;
+        }
+        returnTimeIso = retDate.toISOString();
+      }
+    }
 
     if (action === 'APPROVE' || action === 'RETURN') {
       const prog = this.getChecklistProgress(requestId, phase);
@@ -3540,7 +3840,7 @@ const App = {
     if (actionBtn) actionBtn.disabled = true;
 
     try {
-      const res = await window.ApiClient.executeRequestAction(requestId, action, comment, signatureData, checklistPayload);
+      const res = await window.ApiClient.executeRequestAction(requestId, action, comment, signatureData, checklistPayload, returnTimeIso);
       if (res.success) {
         document.getElementById('actionModal')?.remove();
         if (this.checklistDrafts[requestId]) {
@@ -3679,15 +3979,14 @@ const App = {
             <div>พื้นที่การทำงาน: <strong>${escapeHtml(req.work_area_label || '-')}</strong></div>
             <div>เครื่องจักร / จุดติดตั้ง: <strong>${escapeHtml(req.target_machine_tag)}</strong></div>
             <div>รายละเอียดงาน: <strong>${escapeHtml(req.work_description)}</strong></div>
-            <div>ชนิดพลังงานอันตราย: <strong>${escapeHtml(Array.isArray(req.energy_types) ? req.energy_types.join(', ') : req.energy_types)}</strong></div>
+            ${Array.isArray(req.energy_types) && req.energy_types.length > 0 ? `<div>ชนิดพลังงานอันตราย: <strong>${escapeHtml(req.energy_types.join(', '))}</strong></div>` : ''}
           </div>
 
           <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1">
-            <div class="font-bold text-sm text-slate-800">ผลการคำนวณด้านความปลอดภัย (English Engine)</div>
-            <div>เริ่มตัดแยก: ${new Date(req.start_time).toLocaleString('th-TH')}</div>
-            <div>กำหนดเสร็จ: ${new Date(req.expected_end_time).toLocaleString('th-TH')}</div>
-            <div>ระยะเวลาประมาณการ: <strong>${escapeHtml(req.estimated_duration_hours || 0)} ชั่วโมง</strong></div>
-            <div>Safety Risk Score: <strong>${req.risk_score || 0}/100 (${escapeHtml(req.risk_level || 'LOW')})</strong></div>
+            <div class="font-bold text-sm text-slate-800">⏱️ วันและเวลาการยืม – คืนกุญแจ</div>
+            <div>🔑 เวลายืมกุญแจ (นำออกไป): <strong>${new Date(req.start_time).toLocaleString('th-TH')}</strong></div>
+            <div>🔄 เวลาคืนกุญแจ (นำมาคืน): <strong>${req.actual_return_time ? new Date(req.actual_return_time).toLocaleString('th-TH') : 'ยังไม่คืนกุญแจ'}</strong></div>
+            <div>⏱️ ระยะเวลาที่เอาไปและเอามาคืน: <strong class="text-sky-700">${req.actual_return_time ? escapeHtml(formatBorrowReturnDurationTh(req.start_time, req.actual_return_time)) : req.approval_status === 'APPROVED' ? `นำกุญแจไปแล้ว ${escapeHtml(formatBorrowReturnDurationTh(req.start_time))}` : '-'}</strong></div>
           </div>
 
           ${req.isolation_photo_url ? `
@@ -4089,7 +4388,14 @@ const App = {
     await this.refreshData();
 
     if (this.currentTab === 'request' && res.equipment) {
-      this.renderRequestForm(document.getElementById('mainContent'), res.equipment.lototo_code);
+      const select = document.getElementById('reqLototoCode');
+      if (select) {
+        select.innerHTML = this.buildEquipmentSelectOptionsHtml(res.equipment.lototo_code);
+        select.value = res.equipment.lototo_code;
+        this.handleEquipmentSelectChange(res.equipment.lototo_code);
+      } else {
+        this.renderRequestForm(document.getElementById('mainContent'), res.equipment.lototo_code);
+      }
     } else {
       this.renderDashboard(document.getElementById('mainContent'));
     }

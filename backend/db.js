@@ -116,6 +116,9 @@ function mapRequestRow(row) {
     return_receiver_id: row.return_receiver_id || null,
     return_receiver_name: row.return_receiver_name || null,
     actual_return_time: row.actual_return_time ? new Date(row.actual_return_time).toISOString() : null,
+    actual_duration_hours: row.actual_duration_hours !== null && row.actual_duration_hours !== undefined
+      ? Number(row.actual_duration_hours)
+      : null,
     borrow_checklist: parseChecklist(row.borrow_checklist),
     return_checklist: parseChecklist(row.return_checklist),
     created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
@@ -539,6 +542,24 @@ class DatabaseService {
     return this.findPositionById(posObj.id);
   }
 
+  async updatePosition(id, name) {
+    const pool = await this.getPool();
+    const now = new Date();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .input('name', sql.NVarChar(100), name)
+      .input('now', sql.DateTime2, now)
+      .query(`
+        UPDATE dbo.Positions
+        SET name = @name,
+            updated_at = @now
+        WHERE id = @id
+      `);
+    if (!res.rowsAffected[0]) return null;
+    return this.findPositionById(id);
+  }
+
   async deletePosition(id) {
     const existing = await this.findPositionById(id);
     if (!existing) return null;
@@ -719,7 +740,9 @@ class DatabaseService {
     lenderSignature,
     returnSignature,
     borrowChecklist,
-    returnChecklist
+    returnChecklist,
+    actualReturnTime,
+    actualDurationHours
   }) {
     const pool = await this.getPool();
     const transaction = new sql.Transaction(pool);
@@ -820,12 +843,21 @@ class DatabaseService {
             WHERE lototo_code = @lototo_code
           `);
       } else if (act === 'RETURN') {
+        const effectiveReturnTime = actualReturnTime ? new Date(actualReturnTime) : now;
+        const computedDurationHours = actualDurationHours !== undefined && actualDurationHours !== null
+          ? Number(actualDurationHours)
+          : Number(
+              Math.max(0, (effectiveReturnTime.getTime() - new Date(existing.start_time).getTime()) / (1000 * 60 * 60)).toFixed(2)
+            );
+
         await new sql.Request(transaction)
           .input('id', sql.NVarChar(50), requestId)
           .input('return_signature_url', sql.NVarChar(sql.MAX), returnSignature || null)
           .input('return_receiver_id', sql.NVarChar(50), actorId)
           .input('return_receiver_name', sql.NVarChar(100), actorName)
           .input('return_checklist', sql.NVarChar(sql.MAX), returnChecklistJson)
+          .input('actual_return_time', sql.DateTime2, effectiveReturnTime)
+          .input('actual_duration_hours', sql.Decimal(8, 2), computedDurationHours)
           .input('now', sql.DateTime2, now)
           .query(`
             UPDATE dbo.ApprovalRequests
@@ -834,7 +866,9 @@ class DatabaseService {
                 return_receiver_id = @return_receiver_id,
                 return_receiver_name = @return_receiver_name,
                 return_checklist = COALESCE(@return_checklist, return_checklist),
-                actual_return_time = @now,
+                actual_return_time = @actual_return_time,
+                actual_duration_hours = @actual_duration_hours,
+                estimated_duration_hours = @actual_duration_hours,
                 updated_at = @now
             WHERE id = @id
           `);

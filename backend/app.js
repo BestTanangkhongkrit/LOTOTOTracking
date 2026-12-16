@@ -21,7 +21,8 @@ const WORK_AREA_HIERARCHY = [
     label: 'PD1',
     groups: [
       { code: 'PD1 Pack', label: 'PD1 Pack', main_area: 'PD1' },
-      { code: 'PD1 Mix', label: 'PD1 Mix', main_area: 'PD1' }
+      { code: 'PD1 Mix', label: 'PD1 Mix', main_area: 'PD1' },
+      { code: 'ท้ายไลน์ 1', label: 'ท้ายไลน์ 1', main_area: 'PD1' }
     ]
   },
   {
@@ -29,7 +30,8 @@ const WORK_AREA_HIERARCHY = [
     label: 'PD2',
     groups: [
       { code: 'PD2 Pack', label: 'PD2 Pack', main_area: 'PD2' },
-      { code: 'PD2 Mix', label: 'PD2 Mix', main_area: 'PD2' }
+      { code: 'PD2 Mix', label: 'PD2 Mix', main_area: 'PD2' },
+      { code: 'ท้ายไลน์ 2', label: 'ท้ายไลน์ 2', main_area: 'PD2' }
     ]
   }
 ];
@@ -37,8 +39,10 @@ const WORK_AREA_HIERARCHY = [
 const WORK_AREA_GROUP_MAP = new Map([
   ['PD1 Pack', 'PD1'],
   ['PD1 Mix', 'PD1'],
+  ['ท้ายไลน์ 1', 'PD1'],
   ['PD2 Pack', 'PD2'],
-  ['PD2 Mix', 'PD2']
+  ['PD2 Mix', 'PD2'],
+  ['ท้ายไลน์ 2', 'PD2']
 ]);
 
 const ALLOWED_MAIN_AREAS = new Set(['PD1', 'PD2']);
@@ -662,7 +666,7 @@ function createApp({ config, db, storage }) {
       if (!WORK_AREA_GROUP_MAP.has(subGroup)) {
         return res.status(400).json({
           success: false,
-          message: 'กรุณาเลือกกลุ่มงานให้ถูกต้อง (PD1 Pack, PD1 Mix, PD2 Pack หรือ PD2 Mix)'
+          message: 'กรุณาเลือกกลุ่มงานให้ถูกต้อง (PD1 Pack, PD1 Mix, ท้ายไลน์ 1, PD2 Pack, PD2 Mix หรือ ท้ายไลน์ 2)'
         });
       }
 
@@ -811,6 +815,62 @@ function createApp({ config, db, storage }) {
     })
   );
 
+  app.put(
+    '/api/positions/:id',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = sanitizeText(req.params.id, 50);
+      const name = sanitizeText(req.body.name, 100);
+      if (!id) {
+        return res.status(400).json({
+          success: false,
+          message: 'รหัสตำแหน่งไม่ถูกต้อง'
+        });
+      }
+      if (!name) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณาระบุชื่อตำแหน่ง'
+        });
+      }
+
+      const existing = await db.findPositionById(id);
+      if (!existing) {
+        return res.status(404).json({
+          success: false,
+          message: 'ไม่พบตำแหน่งที่ต้องการแก้ไข'
+        });
+      }
+
+      const duplicate = await db.findPositionByName(name);
+      if (duplicate && duplicate.id !== id) {
+        return res.status(409).json({
+          success: false,
+          message: `ตำแหน่ง "${name}" มีอยู่ในระบบแล้ว`
+        });
+      }
+
+      try {
+        const updated = await db.updatePosition(id, name);
+        return res.json({
+          success: true,
+          position: updated,
+          message: `แก้ไขตำแหน่งเป็น "${updated.name}" สำเร็จ`
+        });
+      } catch (err) {
+        if (err && (err.number === 2601 || err.number === 2627)) {
+          return res.status(409).json({
+            success: false,
+            message: `ตำแหน่ง "${name}" มีอยู่ในระบบแล้ว`
+          });
+        }
+        throw err;
+      }
+    })
+  );
+
   app.delete(
     '/api/positions/:id',
     ensureAuthAndDbReady,
@@ -887,25 +947,26 @@ function createApp({ config, db, storage }) {
       if (!lototoCode || !targetMachineTag || !workDescription) {
         return res.status(400).json({
           success: false,
-          message: 'กรุณากรอกรหัส LOTOTO หมายเลขเครื่องจักร และรายละเอียดงานให้ครบถ้วน'
+          message: 'กรุณากรอกเครื่องจักร รหัสกุญแจ LOTOTO และเหตุผล/ลักษณะงานซ่อมบำรุงให้ครบถ้วน'
         });
       }
-      if (energyTypes.length === 0) {
+      if (!isValidIsoDate(startTime)) {
         return res.status(400).json({
           success: false,
-          message: 'กรุณาเลือกชนิดของพลังงานอันตรายอย่างน้อย 1 รายการ'
+          message: 'รูปแบบวันและเวลาที่จะทำการยืมไม่ถูกต้อง'
         });
       }
-      if (!isValidIsoDate(startTime) || !isValidIsoDate(expectedEndTime)) {
+      const resolvedExpectedEndTime = expectedEndTime || startTime;
+      if (!isValidIsoDate(resolvedExpectedEndTime)) {
         return res.status(400).json({
           success: false,
-          message: 'รูปแบบวันเวลาเริ่มและสิ้นสุดไม่ถูกต้อง'
+          message: 'รูปแบบวันเวลาสิ้นสุดไม่ถูกต้อง'
         });
       }
-      if (new Date(expectedEndTime).getTime() <= new Date(startTime).getTime()) {
+      if (expectedEndTime && new Date(resolvedExpectedEndTime).getTime() < new Date(startTime).getTime()) {
         return res.status(400).json({
           success: false,
-          message: 'วันเวลาคาดว่าจะแล้วเสร็จต้องมากกว่าวันเวลาเริ่มตัดแยก'
+          message: 'วันเวลาสิ้นสุดต้องไม่น้อยกว่าวันเวลาที่ทำการยืม'
         });
       }
       if (!borrowerSignature || !String(borrowerSignature).startsWith('data:image/')) {
@@ -953,7 +1014,7 @@ function createApp({ config, db, storage }) {
         if (!WORK_AREA_GROUP_MAP.has(reqWorkAreaGroup)) {
           return res.status(400).json({
             success: false,
-            message: 'กลุ่มพื้นที่การทำงานไม่ถูกต้อง (PD1 Pack, PD1 Mix, PD2 Pack, PD2 Mix)'
+            message: 'กลุ่มพื้นที่การทำงานไม่ถูกต้อง (PD1 Pack, PD1 Mix, ท้ายไลน์ 1, PD2 Pack, PD2 Mix, ท้ายไลน์ 2)'
           });
         }
         workAreaMain = WORK_AREA_GROUP_MAP.get(reqWorkAreaGroup);
@@ -1035,7 +1096,7 @@ function createApp({ config, db, storage }) {
       }
 
       // Calculation in English Engine
-      const durationResult = LototoCalculationEngine.calculateIsolationDuration(startTime, expectedEndTime);
+      const durationResult = LototoCalculationEngine.calculateIsolationDuration(startTime, resolvedExpectedEndTime);
       const riskResult = LototoCalculationEngine.evaluateSafetyRiskScore(
         energyTypes,
         durationResult.calculation.totalDurationHours
@@ -1090,7 +1151,7 @@ function createApp({ config, db, storage }) {
           work_description: workDescription,
           energy_types: energyTypes,
           start_time: new Date(startTime).toISOString(),
-          expected_end_time: new Date(expectedEndTime).toISOString(),
+          expected_end_time: new Date(resolvedExpectedEndTime).toISOString(),
           estimated_duration_hours: durationResult.calculation.totalDurationHours,
           risk_score: riskResult.calculation.score,
           risk_level: riskResult.calculation.riskLevel,
@@ -1178,7 +1239,47 @@ function createApp({ config, db, storage }) {
             : ''
         : '';
 
-      const effectiveComment = comment || defaultChecklistSummary;
+      let returnDate = null;
+      let actualDurationHours = null;
+      let returnDurationCalc = null;
+
+      if (action === 'RETURN') {
+        const existingReq = await db.findRequestById(requestId);
+        if (!existingReq) {
+          return res.status(404).json({
+            success: false,
+            message: 'ไม่พบคำขอที่ระบุ'
+          });
+        }
+
+        const rawReturnTime = req.body.return_time;
+        if (rawReturnTime !== undefined && rawReturnTime !== null && String(rawReturnTime).trim() !== '') {
+          if (!isValidIsoDate(rawReturnTime)) {
+            return res.status(400).json({
+              success: false,
+              message: 'รูปแบบวันและเวลาที่คืนกุญแจไม่ถูกต้อง'
+            });
+          }
+          returnDate = new Date(rawReturnTime);
+          if (returnDate.getTime() < new Date(existingReq.start_time).getTime()) {
+            return res.status(400).json({
+              success: false,
+              message: 'วันและเวลาที่คืนกุญแจต้องไม่น้อยกว่าวันและเวลาที่ทำการยืม'
+            });
+          }
+        } else {
+          returnDate = new Date();
+        }
+
+        returnDurationCalc = LototoCalculationEngine.calculateIsolationDuration(existingReq.start_time, returnDate);
+        actualDurationHours = returnDurationCalc.calculation.totalDurationHours;
+      }
+
+      const effectiveComment = comment || (
+        action === 'RETURN' && returnDurationCalc
+          ? `${defaultChecklistSummary ? `${defaultChecklistSummary} • ` : ''}ระยะเวลายืมใช้งานจริง ${returnDurationCalc.resultTh.formattedDuration}`
+          : defaultChecklistSummary
+      );
 
       const updated = await db.executeRequestActionWithTransaction({
         requestId,
@@ -1189,18 +1290,23 @@ function createApp({ config, db, storage }) {
         lenderSignature,
         returnSignature,
         borrowChecklist: action === 'APPROVE' || action === 'REJECT' ? checklistResult.items : null,
-        returnChecklist: action === 'RETURN' ? checklistResult.items : null
+        returnChecklist: action === 'RETURN' ? checklistResult.items : null,
+        actualReturnTime: returnDate,
+        actualDurationHours
       });
 
       const msgMap = {
         APPROVE: 'อนุมัติการยืมกุญแจสำเร็จ อุปกรณ์เปลี่ยนสถานะเป็นกำลังล็อกใช้งาน (LOCKED)',
         REJECT: 'ปฏิเสธคำขอ อุปกรณ์คืนสู่สถานะพร้อมใช้งาน',
-        RETURN: 'ตรวจรับคืนกุญแจและปลดล็อกเรียบร้อยแล้ว'
+        RETURN: returnDurationCalc
+          ? `ตรวจรับคืนกุญแจและปลดล็อกเรียบร้อยแล้ว (ระยะเวลาที่ยืมไป–คืน: ${returnDurationCalc.resultTh.formattedDuration})`
+          : 'ตรวจรับคืนกุญแจและปลดล็อกเรียบร้อยแล้ว'
       };
 
       res.json({
         success: true,
         request: enrichRequestPhoto(updated),
+        duration: returnDurationCalc || undefined,
         message: msgMap[action]
       });
     })

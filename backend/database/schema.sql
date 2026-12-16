@@ -94,6 +94,7 @@ BEGIN
         return_receiver_id NVARCHAR(50) NULL FOREIGN KEY REFERENCES dbo.Users(id),
         return_receiver_name NVARCHAR(100) NULL,
         actual_return_time DATETIME2 NULL,
+        actual_duration_hours DECIMAL(8, 2) NULL,
         borrow_checklist NVARCHAR(MAX) NULL,
         return_checklist NVARCHAR(MAX) NULL,
         created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
@@ -145,6 +146,11 @@ END;
 IF COL_LENGTH('dbo.ApprovalRequests', 'return_checklist') IS NULL
 BEGIN
     ALTER TABLE dbo.ApprovalRequests ADD return_checklist NVARCHAR(MAX) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'actual_duration_hours') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD actual_duration_hours DECIMAL(8, 2) NULL;
 END;
 
 -- ------------------------------------------------------------------------------
@@ -199,8 +205,20 @@ BEGIN
         INSERT INTO dbo.Positions (id, name, created_by_name)
         VALUES
             (N''POS-DEFAULT-1'', N''ช่างซ่อมบำรุง'', N''System''),
-            (N''POS-DEFAULT-2'', N''พนักงานควบคุมเครื่องจักร'', N''System'');
+            (N''POS-DEFAULT-2'', N''พนักงานคุมเครื่อง'', N''System'');
     ');
+END;
+
+-- Update legacy default label on existing deployments if unchanged
+IF OBJECT_ID('dbo.Positions', 'U') IS NOT NULL
+BEGIN
+    IF EXISTS (SELECT 1 FROM dbo.Positions WHERE id = N'POS-DEFAULT-2' AND name = N'พนักงานควบคุมเครื่องจักร')
+       AND NOT EXISTS (SELECT 1 FROM dbo.Positions WHERE name = N'พนักงานคุมเครื่อง')
+    BEGIN
+        UPDATE dbo.Positions
+        SET name = N'พนักงานคุมเครื่อง', updated_at = SYSUTCDATETIME()
+        WHERE id = N'POS-DEFAULT-2';
+    END;
 END;
 
 -- ------------------------------------------------------------------------------

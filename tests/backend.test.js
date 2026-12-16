@@ -40,7 +40,7 @@ class InMemorySqlDbDouble {
     this.workAreas = [];
     this.positions = [
       { id: 'POS-DEFAULT-1', name: 'ช่างซ่อมบำรุง', created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-      { id: 'POS-DEFAULT-2', name: 'พนักงานควบคุมเครื่องจักร', created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }
+      { id: 'POS-DEFAULT-2', name: 'พนักงานคุมเครื่อง', created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }
     ];
     this.requests = [];
     this.history = [];
@@ -188,6 +188,13 @@ class InMemorySqlDbDouble {
     return { ...record };
   }
 
+  async updatePosition(id, name) {
+    const idx = this.positions.findIndex(p => p.id === id);
+    if (idx === -1) return null;
+    this.positions[idx] = { ...this.positions[idx], name, updated_at: new Date().toISOString() };
+    return { ...this.positions[idx] };
+  }
+
   async deletePosition(id) {
     const idx = this.positions.findIndex(p => p.id === id);
     if (idx === -1) return null;
@@ -197,6 +204,11 @@ class InMemorySqlDbDouble {
 
   async listRequests() {
     return [...this.requests].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  }
+
+  async findRequestById(id) {
+    const found = this.requests.find(r => r.id === id);
+    return found ? { ...found } : null;
   }
 
   async getRequestHistory(requestId) {
@@ -225,7 +237,7 @@ class InMemorySqlDbDouble {
     return { ...record };
   }
 
-  async executeRequestActionWithTransaction({ requestId, action, actorId, actorName, comment, lenderSignature, returnSignature, borrowChecklist, returnChecklist }) {
+  async executeRequestActionWithTransaction({ requestId, action, actorId, actorName, comment, lenderSignature, returnSignature, borrowChecklist, returnChecklist, actualReturnTime, actualDurationHours }) {
     const req = this.requests.find(r => r.id === requestId);
     if (!req) {
       const err = new Error('ไม่พบคำขอที่ระบุ');
@@ -273,11 +285,16 @@ class InMemorySqlDbDouble {
         eq.updated_at = now;
       }
     } else if (act === 'RETURN') {
+      const effectiveReturnIso = actualReturnTime ? new Date(actualReturnTime).toISOString() : now;
       req.approval_status = 'RETURNED';
       req.return_signature = returnSignature;
       req.return_receiver_id = actorId;
       req.return_receiver_name = actorName;
-      req.actual_return_time = now;
+      req.actual_return_time = effectiveReturnIso;
+      if (actualDurationHours !== undefined && actualDurationHours !== null) {
+        req.actual_duration_hours = Number(actualDurationHours);
+        req.estimated_duration_hours = Number(actualDurationHours);
+      }
       if (returnChecklist) req.return_checklist = returnChecklist;
       if (eq) {
         eq.equipment_status = 'AVAILABLE';
@@ -616,11 +633,11 @@ test('Work areas API: PD1/PD2 hierarchy, Pack/Mix groups, add/delete sub-areas, 
   );
   assert.deepEqual(
     initialAreas.data.hierarchy[0].groups.map(g => g.code),
-    ['PD1 Pack', 'PD1 Mix']
+    ['PD1 Pack', 'PD1 Mix', 'ท้ายไลน์ 1']
   );
   assert.deepEqual(
     initialAreas.data.hierarchy[1].groups.map(g => g.code),
-    ['PD2 Pack', 'PD2 Mix']
+    ['PD2 Pack', 'PD2 Mix', 'ท้ายไลน์ 2']
   );
   assert.equal(initialAreas.data.workAreas.length, 0);
 
@@ -672,6 +689,22 @@ test('Work areas API: PD1/PD2 hierarchy, Pack/Mix groups, add/delete sub-areas, 
   });
   assert.equal(addPd2Mix.status, 201);
   assert.equal(addPd2Mix.data.workArea.main_area, 'PD2');
+
+  const addTail1 = await jsonFetch(`${baseUrl}/api/work-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { sub_group: 'ท้ายไลน์ 1', name: 'Palletizer 1' }
+  });
+  assert.equal(addTail1.status, 201);
+  assert.equal(addTail1.data.workArea.main_area, 'PD1');
+
+  const addTail2 = await jsonFetch(`${baseUrl}/api/work-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { sub_group: 'ท้ายไลน์ 2', name: 'Palletizer 2' }
+  });
+  assert.equal(addTail2.status, 201);
+  assert.equal(addTail2.data.workArea.main_area, 'PD2');
 
   // 5. Request created with work_area_id stores full hierarchy snapshot
   const addEq = await jsonFetch(`${baseUrl}/api/equipment`, {
@@ -851,7 +884,7 @@ test('Positions API: default positions, Admin add/delete, duplicate prevention, 
   assert.equal(initialPos.status, 200);
   assert.deepEqual(
     initialPos.data.positions.map(p => p.name),
-    ['ช่างซ่อมบำรุง', 'พนักงานควบคุมเครื่องจักร']
+    ['ช่างซ่อมบำรุง', 'พนักงานคุมเครื่อง']
   );
 
   const adminSetup = await jsonFetch(`${baseUrl}/api/auth/setup`, {
@@ -873,7 +906,7 @@ test('Positions API: default positions, Admin add/delete, duplicate prevention, 
       username: 'pos_op',
       password: 'TechPassword123',
       name: 'Operator Pos',
-      position: 'พนักงานควบคุมเครื่องจักร',
+      position: 'พนักงานคุมเครื่อง',
       responsible_area: 'PD1 Pack'
     }
   });
@@ -917,6 +950,29 @@ test('Positions API: default positions, Admin add/delete, duplicate prevention, 
   assert.equal(createdPos.status, 201);
   const newPosId = createdPos.data.position.id;
 
+  // 3.5 ADMIN can edit/rename position; OPERATOR cannot; duplicate rejected 409
+  const opEdit = await jsonFetch(`${baseUrl}/api/positions/${encodeURIComponent(newPosId)}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${operatorToken}` },
+    body: { name: 'หัวหน้างาน' }
+  });
+  assert.equal(opEdit.status, 403);
+
+  const dupEdit = await jsonFetch(`${baseUrl}/api/positions/${encodeURIComponent(newPosId)}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { name: 'ช่างซ่อมบำรุง' }
+  });
+  assert.equal(dupEdit.status, 409);
+
+  const editRes = await jsonFetch(`${baseUrl}/api/positions/${encodeURIComponent(newPosId)}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { name: 'หัวหน้างานผลิต' }
+  });
+  assert.equal(editRes.status, 200);
+  assert.equal(editRes.data.position.name, 'หัวหน้างานผลิต');
+
   // 4. ADMIN deletes position; deleting again returns 404
   const delRes = await jsonFetch(`${baseUrl}/api/positions/${encodeURIComponent(newPosId)}`, {
     method: 'DELETE',
@@ -929,4 +985,79 @@ test('Positions API: default positions, Admin add/delete, duplicate prevention, 
     headers: { Authorization: `Bearer ${adminToken}` }
   });
   assert.equal(delAgain.status, 404);
+});
+
+test('Borrow-to-return linked duration calculation without expected_end_time', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => server.close());
+
+  const adminSetup = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'dur_admin',
+      password: 'StrongPassword123',
+      name: 'Duration Admin',
+      position: 'ช่างซ่อมบำรุง',
+      responsible_area: 'PD1'
+    }
+  });
+  const adminToken = adminSetup.data.token;
+  const adminId = adminSetup.data.user.id;
+
+  await jsonFetch(`${baseUrl}/api/equipment`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { lototo_code: 'LOTO-TIME-01', name: 'Lock Time #1', category: 'Padlock', storage_location: 'PD1 / ท้ายไลน์ 1' }
+  });
+
+  // Borrow with only start_time + mandatory dual signatures (no expected_end_time / energy_types)
+  const borrowRes = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      lototo_code: 'LOTO-TIME-01',
+      target_machine_tag: 'PALLETIZER-01',
+      work_area_group: 'ท้ายไลน์ 1',
+      work_description: 'Adjust end-of-line sensor',
+      start_time: '2026-12-16T08:00:00Z',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      approval_status: 'APPROVED',
+      approver_id: adminId,
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(borrowRes.status, 201);
+  assert.equal(borrowRes.data.request.approval_status, 'APPROVED');
+  assert.equal(borrowRes.data.request.work_area_main, 'PD1');
+  assert.equal(borrowRes.data.request.work_area_group, 'ท้ายไลน์ 1');
+  const reqId = borrowRes.data.request.id;
+
+  // Return earlier than borrow time fails with 400
+  const invalidReturn = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      request_id: reqId,
+      action: 'RETURN',
+      return_time: '2026-12-16T07:30:00Z',
+      return_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(invalidReturn.status, 400);
+
+  // Return 2.5 hours later computes exact actual_duration_hours = 2.5
+  const validReturn = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      request_id: reqId,
+      action: 'RETURN',
+      return_time: '2026-12-16T10:30:00Z',
+      return_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(validReturn.status, 200);
+  assert.equal(validReturn.data.request.approval_status, 'RETURNED');
+  assert.equal(validReturn.data.request.actual_duration_hours, 2.5);
+  assert.equal(validReturn.data.duration.calculation.totalDurationHours, 2.5);
 });
