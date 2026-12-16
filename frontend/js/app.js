@@ -1183,9 +1183,9 @@ const App = {
                                         type="button"
                                         onclick="App.openRequestForWorkArea('${escapeHtml(sub.id)}')"
                                         class="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition"
-                                        title="ขออนุมัติ LOTOTO ในพื้นที่นี้"
+                                        title="บันทึกการยืม LOTOTO ในพื้นที่นี้"
                                       >
-                                        ขออนุมัติ
+                                        บันทึกยืม
                                       </button>
                                       ${admin ? `
                                         <button
@@ -1213,7 +1213,7 @@ const App = {
                             onclick="App.openRequestForWorkArea(null, '${escapeHtml(group.code)}')"
                             class="text-amber-600 hover:text-amber-700 font-bold hover:underline"
                           >
-                            ขออนุมัติใน ${escapeHtml(group.label)} &rarr;
+                            บันทึกการยืมใน ${escapeHtml(group.label)} &rarr;
                           </button>
                         </div>
                       </div>
@@ -1408,7 +1408,7 @@ const App = {
             </div>
             <div class="flex items-center gap-2">
               <button onclick="App.navigateTo('request')" class="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl shadow-lg transition flex items-center gap-2 text-sm">
-                <span>➕</span> ขออนุมัติยืม LOTOTO
+                <span>➕</span> บันทึกการยืม LOTOTO
               </button>
             </div>
           </div>
@@ -1719,8 +1719,8 @@ const App = {
       <div class="max-w-3xl mx-auto space-y-6">
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex items-center justify-between gap-3">
           <div>
-            <h1 class="text-lg md:text-xl font-bold text-slate-800">แบบฟอร์มขออนุมัติยืม LOTOTO</h1>
-            <p class="text-xs text-slate-500 mt-1">กรอกข้อมูลการยืมกุญแจ LOTOTO ทั้ง 5 หัวข้อให้ครบถ้วนพร้อมลงลายมือชื่อผู้ขอยืมและผู้อนุญาต</p>
+            <h1 class="text-lg md:text-xl font-bold text-slate-800">บันทึกการยืมกุญแจ LOTOTO</h1>
+            <p class="text-xs text-slate-500 mt-1">กรอกข้อมูลการยืมกุญแจ LOTOTO ทั้ง 5 หัวข้อ พร้อมลงลายมือชื่อผู้ขอยืมและผู้อนุญาตเพื่อบันทึกลงระบบ</p>
           </div>
           <button onclick="App.navigateTo('dashboard')" class="text-xs text-slate-500 hover:text-slate-800 font-semibold px-3 py-1.5 bg-slate-100 rounded-lg shrink-0">
             &larr; กลับหน้าหลัก
@@ -1926,7 +1926,7 @@ const App = {
                   </button>
                 </div>
                 <canvas id="borrowerSignatureCanvas" width="600" height="180" style="touch-action: none;" class="w-full h-36 bg-white rounded-xl border-2 border-dashed border-slate-300 hover:border-amber-400 cursor-crosshair transition"></canvas>
-                <p class="text-[11px] text-slate-500 text-center">บังคับลงลายมือชื่อผู้ขอยืมก่อนส่งคำขอ</p>
+                <p class="text-[11px] text-slate-500 text-center">บังคับลงลายมือชื่อผู้ขอยืมก่อนบันทึกในระบบ</p>
               </div>
 
               <div class="p-4 rounded-xl border border-emerald-200 bg-emerald-50/30 space-y-2.5">
@@ -1950,7 +1950,7 @@ const App = {
                 <div id="reqAuthorizerPasswordWrap" class="${needsAuthorizerPassword && authorizerOptions.length > 0 ? '' : 'hidden'}">
                   <input type="password" id="reqAuthorizerPassword" ${needsAuthorizerPassword && authorizerOptions.length > 0 ? 'required' : ''} placeholder="รหัสผ่านผู้อนุญาตเพื่อยืนยันการลงนาม *" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-emerald-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
                 </div>
-                <p class="text-[11px] text-slate-500 text-center">บังคับลงลายมือชื่อผู้อนุญาตก่อนยืนยันการเบิกกุญแจ</p>
+                <p class="text-[11px] text-slate-500 text-center">บังคับลงลายมือชื่อผู้อนุญาตก่อนบันทึกในระบบ</p>
               </div>
             </div>
           </div>
@@ -1960,7 +1960,7 @@ const App = {
               ยกเลิก
             </button>
             <button type="submit" id="submitReqBtn" class="px-6 py-2.5 text-sm font-bold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-xl shadow-lg transition flex items-center gap-2">
-              <span>🚀 ยืนยันการขออนุมัติยืม LOTOTO</span>
+              <span>💾 บันทึกการยืม LOTOTO ลงระบบ</span>
             </button>
           </div>
         </form>
@@ -2079,8 +2079,8 @@ const App = {
       if (hint) {
         hint.classList.remove('hidden');
         hint.innerHTML = this.isAdmin()
-          ? `ยังไม่มีพื้นที่ย่อยใน <strong>${escapeHtml(groupCode)}</strong> — สามารถส่งคำขอในระดับกลุ่มงานได้ หรือกด <button type="button" onclick="App.showQuickAddWorkAreaModal('${escapeHtml(groupCode)}')" class="text-amber-700 font-bold underline">+ เพิ่มพื้นที่ย่อยทันที</button>`
-          : `ยังไม่มีพื้นที่ย่อยใน <strong>${escapeHtml(groupCode)}</strong> — สามารถส่งคำขอในระดับกลุ่มงานได้`;
+          ? `ยังไม่มีพื้นที่ย่อยใน <strong>${escapeHtml(groupCode)}</strong> — สามารถบันทึกในระดับกลุ่มงานได้ หรือกด <button type="button" onclick="App.showQuickAddWorkAreaModal('${escapeHtml(groupCode)}')" class="text-amber-700 font-bold underline">+ เพิ่มพื้นที่ย่อยทันที</button>`
+          : `ยังไม่มีพื้นที่ย่อยใน <strong>${escapeHtml(groupCode)}</strong> — สามารถบันทึกในระดับกลุ่มงานได้`;
       }
     } else {
       subSel.disabled = false;
@@ -2402,7 +2402,7 @@ const App = {
     }
 
     if (!SignaturePadManager.hasSignature('borrowerSignatureCanvas')) {
-      this.showToast('กรุณาลงลายมือชื่อผู้ขอยืมก่อนส่งคำขอ (บังคับ)', 'info');
+      this.showToast('กรุณาลงลายมือชื่อผู้ขอยืมก่อนบันทึกในระบบ (บังคับ)', 'info');
       document.getElementById('borrowerSignatureSection')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
@@ -2415,7 +2415,7 @@ const App = {
     }
 
     if (!SignaturePadManager.hasSignature('authorizerSignatureCanvas')) {
-      this.showToast('กรุณาลงลายมือชื่อผู้อนุญาตก่อนส่งคำขอ (บังคับ)', 'info');
+      this.showToast('กรุณาลงลายมือชื่อผู้อนุญาตก่อนบันทึกในระบบ (บังคับ)', 'info');
       document.getElementById('borrowerSignatureSection')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
@@ -2479,18 +2479,18 @@ const App = {
       const res = await window.ApiClient.createRequest(payload);
       if (res.success) {
         this.clearSelectedPhoto();
-        this.showToast(res.message || 'บันทึกการขออนุมัติยืม LOTOTO เรียบร้อยแล้ว!', 'success');
+        this.showToast(res.message || 'บันทึกข้อมูลการยืม LOTOTO ลงระบบเรียบร้อยแล้ว!', 'success');
         await this.refreshData();
         this.navigateTo(this.isAdmin() ? 'approvals' : 'dashboard');
       } else {
-        this.showToast(res.message || 'เกิดข้อผิดพลาดในการส่งคำขอ', 'info');
+        this.showToast(res.message || 'เกิดข้อผิดพลาดในการบันทึกข้อมูล', 'info');
       }
     } catch (err) {
       this.showToast('เกิดข้อผิดพลาด: ' + err.message, 'info');
     } finally {
       if (btn) {
         btn.disabled = false;
-        btn.innerHTML = '<span>🚀 ยืนยันการขออนุมัติยืม LOTOTO</span>';
+        btn.innerHTML = '<span>💾 บันทึกการยืม LOTOTO ลงระบบ</span>';
       }
     }
   },
@@ -2715,7 +2715,7 @@ const App = {
               </button>
             </div>
             <button onclick="App.navigateTo('request')" class="px-3.5 py-2 text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl transition shadow">
-              + สร้างคำขอเบิกกุญแจ
+              + บันทึกการยืมกุญแจ
             </button>
           </div>
         </div>
@@ -3253,7 +3253,7 @@ const App = {
                 <h2 class="text-sm md:text-base font-bold text-slate-800">💼 จัดการรายการตำแหน่ง (Positions)</h2>
                 <span id="accountPositionsCount" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">${this.positions.length} ตำแหน่ง</span>
               </div>
-              <p class="text-xs text-slate-500 mt-0.5">ตัวเลือกตำแหน่งสำหรับบัญชีผู้ใช้งานและแบบฟอร์มขออนุมัติ LOTOTO (สามารถเพิ่มหรือลบได้เอง)</p>
+              <p class="text-xs text-slate-500 mt-0.5">ตัวเลือกตำแหน่งสำหรับบัญชีผู้ใช้งานและแบบฟอร์มบันทึกการยืม LOTOTO (สามารถเพิ่ม แก้ไข หรือลบได้เอง)</p>
             </div>
             <form class="flex items-center gap-2 w-full sm:w-auto" onsubmit="App.handleAddPosition(event, 'accountNewPositionInput', 'accountAddPositionBtn')">
               <input

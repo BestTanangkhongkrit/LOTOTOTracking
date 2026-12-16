@@ -1178,8 +1178,8 @@ function createApp({ config, db, storage }) {
         request: enrichRequestPhoto(createdReq),
         calculation: { duration: durationResult, risk: riskResult },
         message: isPreApproved
-          ? 'บันทึกคำขอและลายมือชื่อทั้ง 2 ฝ่าย (อนุมัติใช้งานทันที) เรียบร้อยแล้ว'
-          : 'ยื่นคำขออนุมัติเรียบร้อยแล้ว'
+          ? 'บันทึกข้อมูลการยืม LOTOTO และลายมือชื่อทั้ง 2 ฝ่ายลงระบบเรียบร้อยแล้ว'
+          : 'บันทึกข้อมูลการยืม LOTOTO เรียบร้อยแล้ว'
       });
     })
   );
