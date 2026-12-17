@@ -237,7 +237,7 @@ class InMemorySqlDbDouble {
     return { ...record };
   }
 
-  async executeRequestActionWithTransaction({ requestId, action, actorId, actorName, comment, lenderSignature, returnSignature, borrowChecklist, returnChecklist, actualReturnTime, actualDurationHours }) {
+  async executeRequestActionWithTransaction({ requestId, action, actorId, actorName, comment, lenderSignature, returnSignature, borrowChecklist, returnChecklist, actualReturnTime, actualDurationHours, returnPhotoUrl, returnAzureBlobContainer, returnAzureBlobName }) {
     const req = this.requests.find(r => r.id === requestId);
     if (!req) {
       const err = new Error('ไม่พบคำขอที่ระบุ');
@@ -296,6 +296,9 @@ class InMemorySqlDbDouble {
         req.estimated_duration_hours = Number(actualDurationHours);
       }
       if (returnChecklist) req.return_checklist = returnChecklist;
+      if (returnPhotoUrl) req.return_photo_url = returnPhotoUrl;
+      if (returnAzureBlobContainer) req.return_azure_blob_container = returnAzureBlobContainer;
+      if (returnAzureBlobName) req.return_azure_blob_blobname = returnAzureBlobName;
       if (eq) {
         eq.equipment_status = 'AVAILABLE';
         eq.current_borrower_id = null;
@@ -987,8 +990,8 @@ test('Positions API: default positions, Admin add/delete, duplicate prevention, 
   assert.equal(delAgain.status, 404);
 });
 
-test('Borrow-to-return linked duration calculation without expected_end_time', async (t) => {
-  const { server, baseUrl } = await startTestServer();
+test('Borrow-to-return linked duration calculation and return equipment photo upload', async (t) => {
+  const { server, baseUrl, storage } = await startTestServer();
   t.after(() => server.close());
 
   const adminSetup = await jsonFetch(`${baseUrl}/api/auth/setup`, {
@@ -1045,7 +1048,7 @@ test('Borrow-to-return linked duration calculation without expected_end_time', a
   });
   assert.equal(invalidReturn.status, 400);
 
-  // Return 2.5 hours later computes exact actual_duration_hours = 2.5
+  // Return 2.5 hours later with return equipment photo computes exact actual_duration_hours = 2.5 and returns signed SAS URL
   const validReturn = await jsonFetch(`${baseUrl}/api/requests/action`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${adminToken}` },
@@ -1053,11 +1056,43 @@ test('Borrow-to-return linked duration calculation without expected_end_time', a
       request_id: reqId,
       action: 'RETURN',
       return_time: '2026-12-16T10:30:00Z',
-      return_signature: 'data:image/png;base64,iVBORw0KGgo='
+      return_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      return_photo_name: 'return_lock.png',
+      return_photo_mime_type: 'image/png',
+      return_photo_base64: 'data:image/png;base64,iVBORw0KGgo='
     }
   });
   assert.equal(validReturn.status, 200);
   assert.equal(validReturn.data.request.approval_status, 'RETURNED');
   assert.equal(validReturn.data.request.actual_duration_hours, 2.5);
   assert.equal(validReturn.data.duration.calculation.totalDurationHours, 2.5);
+  assert.equal(storage.uploads.length, 1);
+  assert.match(validReturn.data.request.return_photo_url, /\?sv=.*sig=signed/);
+  assert.ok(validReturn.data.request.return_azure_blob_blobname);
+
+  // GET /api/requests returns Read SAS URL for return photo as well
+  const listAfterReturn = await jsonFetch(`${baseUrl}/api/requests`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(listAfterReturn.status, 200);
+  const returnedItem = listAfterReturn.data.requests.find(r => r.id === reqId);
+  assert.ok(returnedItem);
+  assert.match(returnedItem.return_photo_url, /\?sv=.*sig=signed/);
+
+  // Re-submitting RETURN on an already returned request fails with 409 without uploading another blob
+  const duplicateReturn = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      request_id: reqId,
+      action: 'RETURN',
+      return_time: '2026-12-16T11:00:00Z',
+      return_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      return_photo_name: 'dup.png',
+      return_photo_mime_type: 'image/png',
+      return_photo_base64: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(duplicateReturn.status, 409);
+  assert.equal(storage.uploads.length, 1);
 });

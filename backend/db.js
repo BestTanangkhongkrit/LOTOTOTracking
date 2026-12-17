@@ -119,6 +119,9 @@ function mapRequestRow(row) {
     actual_duration_hours: row.actual_duration_hours !== null && row.actual_duration_hours !== undefined
       ? Number(row.actual_duration_hours)
       : null,
+    return_photo_url: row.return_photo_url || null,
+    return_azure_blob_container: row.return_azure_blob_container || null,
+    return_azure_blob_blobname: row.return_azure_blob_blobname || null,
     borrow_checklist: parseChecklist(row.borrow_checklist),
     return_checklist: parseChecklist(row.return_checklist),
     created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
@@ -742,7 +745,10 @@ class DatabaseService {
     borrowChecklist,
     returnChecklist,
     actualReturnTime,
-    actualDurationHours
+    actualDurationHours,
+    returnPhotoUrl,
+    returnAzureBlobContainer,
+    returnAzureBlobName
   }) {
     const pool = await this.getPool();
     const transaction = new sql.Transaction(pool);
@@ -858,6 +864,9 @@ class DatabaseService {
           .input('return_checklist', sql.NVarChar(sql.MAX), returnChecklistJson)
           .input('actual_return_time', sql.DateTime2, effectiveReturnTime)
           .input('actual_duration_hours', sql.Decimal(8, 2), computedDurationHours)
+          .input('return_photo_url', sql.NVarChar(1000), returnPhotoUrl || null)
+          .input('return_azure_blob_container', sql.NVarChar(100), returnAzureBlobContainer || null)
+          .input('return_azure_blob_blobname', sql.NVarChar(255), returnAzureBlobName || null)
           .input('now', sql.DateTime2, now)
           .query(`
             UPDATE dbo.ApprovalRequests
@@ -869,6 +878,9 @@ class DatabaseService {
                 actual_return_time = @actual_return_time,
                 actual_duration_hours = @actual_duration_hours,
                 estimated_duration_hours = @actual_duration_hours,
+                return_photo_url = COALESCE(@return_photo_url, return_photo_url),
+                return_azure_blob_container = COALESCE(@return_azure_blob_container, return_azure_blob_container),
+                return_azure_blob_blobname = COALESCE(@return_azure_blob_blobname, return_azure_blob_blobname),
                 updated_at = @now
             WHERE id = @id
           `);

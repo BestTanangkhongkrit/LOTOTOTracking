@@ -95,6 +95,9 @@ BEGIN
         return_receiver_name NVARCHAR(100) NULL,
         actual_return_time DATETIME2 NULL,
         actual_duration_hours DECIMAL(8, 2) NULL,
+        return_photo_url NVARCHAR(1000) NULL,
+        return_azure_blob_container NVARCHAR(100) NULL,
+        return_azure_blob_blobname NVARCHAR(255) NULL,
         borrow_checklist NVARCHAR(MAX) NULL,
         return_checklist NVARCHAR(MAX) NULL,
         created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
@@ -151,6 +154,21 @@ END;
 IF COL_LENGTH('dbo.ApprovalRequests', 'actual_duration_hours') IS NULL
 BEGIN
     ALTER TABLE dbo.ApprovalRequests ADD actual_duration_hours DECIMAL(8, 2) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'return_photo_url') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD return_photo_url NVARCHAR(1000) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'return_azure_blob_container') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD return_azure_blob_container NVARCHAR(100) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'return_azure_blob_blobname') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD return_azure_blob_blobname NVARCHAR(255) NULL;
 END;
 
 -- ------------------------------------------------------------------------------

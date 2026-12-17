@@ -219,13 +219,20 @@ function createApp({ config, db, storage }) {
 
   function enrichRequestPhoto(reqItem) {
     if (!reqItem) return reqItem;
-    if (reqItem.azure_blob_blobname && storage.isConfigured) {
-      return {
-        ...reqItem,
-        isolation_photo_url: storage.getReadSasUrl(reqItem.azure_blob_blobname, reqItem.isolation_photo_url)
-      };
+    const enriched = { ...reqItem };
+    if (enriched.azure_blob_blobname && storage.isConfigured) {
+      enriched.isolation_photo_url = storage.getReadSasUrl(
+        enriched.azure_blob_blobname,
+        enriched.isolation_photo_url
+      );
     }
-    return reqItem;
+    if (enriched.return_azure_blob_blobname && storage.isConfigured) {
+      enriched.return_photo_url = storage.getReadSasUrl(
+        enriched.return_azure_blob_blobname,
+        enriched.return_photo_url
+      );
+    }
+    return enriched;
   }
 
   function ensureAuthAndDbReady(req, res, next) {
@@ -1242,6 +1249,9 @@ function createApp({ config, db, storage }) {
       let returnDate = null;
       let actualDurationHours = null;
       let returnDurationCalc = null;
+      let returnPhotoUrl = null;
+      let returnAzureBlobContainer = null;
+      let returnAzureBlobName = null;
 
       if (action === 'RETURN') {
         const existingReq = await db.findRequestById(requestId);
@@ -1249,6 +1259,12 @@ function createApp({ config, db, storage }) {
           return res.status(404).json({
             success: false,
             message: 'ไม่พบคำขอที่ระบุ'
+          });
+        }
+        if (existingReq.approval_status !== 'APPROVED') {
+          return res.status(409).json({
+            success: false,
+            message: 'สามารถรับคืนอุปกรณ์ได้เฉพาะคำขอที่อยู่ในสถานะอนุมัติแล้ว (APPROVED) เท่านั้น'
           });
         }
 
@@ -1269,6 +1285,18 @@ function createApp({ config, db, storage }) {
           }
         } else {
           returnDate = new Date();
+        }
+
+        if (req.body.return_photo_base64) {
+          const uploadRes = await storage.uploadIsolationPhoto({
+            lototoCode: `${existingReq.lototo_code}_return`,
+            fileName: req.body.return_photo_name || 'return_equipment.jpg',
+            mimeType: req.body.return_photo_mime_type || 'image/jpeg',
+            fileContent: req.body.return_photo_base64
+          });
+          returnPhotoUrl = uploadRes.blobUrl;
+          returnAzureBlobContainer = uploadRes.container;
+          returnAzureBlobName = uploadRes.blobName;
         }
 
         returnDurationCalc = LototoCalculationEngine.calculateIsolationDuration(existingReq.start_time, returnDate);
@@ -1292,7 +1320,10 @@ function createApp({ config, db, storage }) {
         borrowChecklist: action === 'APPROVE' || action === 'REJECT' ? checklistResult.items : null,
         returnChecklist: action === 'RETURN' ? checklistResult.items : null,
         actualReturnTime: returnDate,
-        actualDurationHours
+        actualDurationHours,
+        returnPhotoUrl,
+        returnAzureBlobContainer,
+        returnAzureBlobName
       });
 
       const msgMap = {

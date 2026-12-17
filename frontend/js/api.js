@@ -234,7 +234,7 @@ const ApiClient = {
     });
   },
 
-  async executeRequestAction(requestId, action, approverComment, signatureData = null, checklist = null, returnTime = null) {
+  async executeRequestAction(requestId, action, approverComment, signatureData = null, checklist = null, returnTime = null, returnPhoto = null) {
     const act = action.toUpperCase();
     const payload = {
       request_id: requestId,
@@ -248,6 +248,11 @@ const ApiClient = {
     }
     if (act === 'RETURN' && returnTime) {
       payload.return_time = returnTime;
+    }
+    if (act === 'RETURN' && returnPhoto && returnPhoto.base64) {
+      payload.return_photo_base64 = returnPhoto.base64;
+      payload.return_photo_name = returnPhoto.name || 'return_equipment.jpg';
+      payload.return_photo_mime_type = returnPhoto.mimeType || 'image/jpeg';
     }
     return this.request('/requests/action', {
       method: 'POST',

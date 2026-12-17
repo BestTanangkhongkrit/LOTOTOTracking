@@ -258,6 +258,7 @@ const App = {
   activeApprovalViewMode: 'CHECKLIST',
   activeAreaMainFilter: 'ALL',
   checklistDrafts: {},
+  returnPhotoDrafts: {},
 
   async init() {
     window.ApiClient.onUnauthorized = (msg) => this.handleUnauthorized(msg);
@@ -318,6 +319,7 @@ const App = {
     this.workAreas = [];
     this.workAreaHierarchy = [];
     this.checklistDrafts = {};
+    this.returnPhotoDrafts = {};
     this.renderHeader();
     if (msg) this.showToast(msg, 'info');
     this.showUnauthenticatedEntry();
@@ -333,6 +335,7 @@ const App = {
     this.workAreas = [];
     this.workAreaHierarchy = [];
     this.checklistDrafts = {};
+    this.returnPhotoDrafts = {};
     this.renderHeader();
     this.showToast('ออกจากระบบเรียบร้อยแล้ว', 'info');
     this.showUnauthenticatedEntry();
@@ -1810,12 +1813,12 @@ const App = {
             </div>
           </div>
 
-          <!-- หัวข้อที่ 3: รายละเอียดของงาน -->
+          <!-- หัวข้อที่ 3: รายละเอียดของงาน พร้อมรูปถ่ายตอนยืมอุปกรณ์ -->
           <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
             <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
                 <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">3</span>
-                <h2 class="font-bold text-slate-800 text-sm md:text-base">รายละเอียดของงาน</h2>
+                <h2 class="font-bold text-slate-800 text-sm md:text-base">รายละเอียดของงาน <span class="text-amber-700 font-semibold">(พร้อมรูปถ่ายตอนยืมอุปกรณ์)</span></h2>
               </div>
               ${admin ? `
                 <button type="button" onclick="App.showAddEquipmentModal()" class="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition shrink-0">
@@ -1845,22 +1848,26 @@ const App = {
               <textarea id="reqWorkDesc" rows="2" required placeholder="เช่น ซ่อมเปลี่ยนซีลปั๊ม, ปรับตั้งเครื่องจักร, บำรุงรักษามอเตอร์ประจำรอบ" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500"></textarea>
             </div>
 
-            <!-- Compact optional photo attachment -->
-            <div class="pt-2 border-t border-slate-100 space-y-2">
+            <!-- Borrow photo attachment -->
+            <div class="p-3.5 rounded-xl bg-amber-50/40 border border-amber-200/80 space-y-2.5">
               <div class="flex items-center justify-between gap-2 flex-wrap">
-                <span class="text-xs font-semibold text-slate-600">📷 รูปถ่ายจุดล็อกหน้างาน (ไม่บังคับ)</span>
-                <label for="reqPhotoInput" class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold px-3 py-1 text-xs transition">
-                  <span>แนบหรือถ่ายภาพ</span>
+                <div>
+                  <div class="text-xs font-bold text-slate-800">📷 พร้อมรูปถ่ายตอนยืมอุปกรณ์</div>
+                  <div class="text-[11px] text-slate-500">ถ่ายภาพหรือแนบรูปอุปกรณ์/จุดล็อกตอนยืมอุปกรณ์ (JPG, PNG, WEBP, HEIC สูงสุด 10MB)</div>
+                </div>
+                <label for="reqPhotoInput" class="cursor-pointer bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl font-bold px-3.5 py-1.5 text-xs shadow-sm transition shrink-0">
+                  <span>📷 แนบหรือถ่ายภาพตอนยืม</span>
                   <input id="reqPhotoInput" type="file" accept="image/*" class="sr-only" onchange="App.handlePhotoSelected(event)">
                 </label>
               </div>
-              <div id="photoPreviewContainer" class="hidden p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+              <div id="photoPreviewContainer" class="hidden p-2.5 bg-white rounded-xl border border-amber-200">
                 <div class="flex items-center justify-between gap-3">
                   <div class="flex items-center gap-3">
-                    <img id="photoPreviewImg" src="" alt="Isolation Preview" class="w-14 h-14 object-cover rounded-lg border border-slate-300">
+                    <img id="photoPreviewImg" src="" alt="Borrow Equipment Photo Preview" class="w-16 h-16 object-cover rounded-lg border border-slate-300">
                     <div class="text-xs space-y-0.5">
                       <div class="font-bold text-slate-800" id="photoFileName">photo.jpg</div>
                       <div class="text-[11px] text-slate-500" id="photoFileSize"></div>
+                      <div class="text-[11px] text-emerald-600 font-semibold">✓ พร้อมอัปโหลดรูปตอนยืมอุปกรณ์เมื่อบันทึก</div>
                     </div>
                   </div>
                   <button type="button" onclick="App.clearSelectedPhoto()" class="px-2.5 py-1 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition">
@@ -2345,6 +2352,60 @@ const App = {
     const input = document.getElementById('reqPhotoInput');
     if (input) input.value = '';
     document.getElementById('photoPreviewContainer')?.classList.add('hidden');
+  },
+
+  handleReturnPhotoSelected(event, requestId) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    if (file.size > 10 * 1024 * 1024) {
+      this.showToast('ขนาดรูปภาพต้องไม่เกิน 10 MB', 'info');
+      event.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      this.returnPhotoDrafts[requestId] = {
+        base64: e.target.result,
+        name: file.name,
+        mimeType: file.type || 'image/jpeg',
+        sizeKb: (file.size / 1024).toFixed(1)
+      };
+      this.syncReturnPhotoPreviewUi(requestId);
+    };
+    reader.readAsDataURL(file);
+  },
+
+  clearReturnPhoto(requestId) {
+    delete this.returnPhotoDrafts[requestId];
+    const safeId = groupToSlug(requestId);
+    const cardInput = document.getElementById(`cardRetPhotoInput_${safeId}`);
+    if (cardInput) cardInput.value = '';
+    const modalInput = document.getElementById(`modalRetPhotoInput_${safeId}`);
+    if (modalInput) modalInput.value = '';
+    this.syncReturnPhotoPreviewUi(requestId);
+  },
+
+  syncReturnPhotoPreviewUi(requestId) {
+    const safeId = groupToSlug(requestId);
+    const draft = this.returnPhotoDrafts[requestId] || null;
+    ['card', 'modal'].forEach(prefix => {
+      const box = document.getElementById(`${prefix}RetPhotoPreview_${safeId}`);
+      const img = document.getElementById(`${prefix}RetPhotoImg_${safeId}`);
+      const nameEl = document.getElementById(`${prefix}RetPhotoName_${safeId}`);
+      const sizeEl = document.getElementById(`${prefix}RetPhotoSize_${safeId}`);
+      if (!box) return;
+      if (draft && draft.base64) {
+        box.classList.remove('hidden');
+        if (img) img.src = draft.base64;
+        if (nameEl) nameEl.innerText = draft.name || 'return_equipment.jpg';
+        if (sizeEl) sizeEl.innerText = `ขนาด ${draft.sizeKb || '-'} KB`;
+      } else {
+        box.classList.add('hidden');
+        if (img) img.src = '';
+      }
+    });
   },
 
   triggerLiveCalculation() {
@@ -2845,6 +2906,7 @@ const App = {
                           <div class="text-[11px] text-slate-600">🔑 เวลายืม: <strong>${new Date(req.start_time).toLocaleString('th-TH')}</strong></div>
                           ${req.approver_name ? `<div class="text-[11px] text-emerald-700">ผู้อนุญาต: <strong>${escapeHtml(req.approver_name)}</strong></div>` : `<div class="text-[11px] text-amber-600">รอผู้อนุมัติจ่ายกุญแจ</div>`}
                           ${borrowDone !== null ? `<div class="text-[10px] text-emerald-700 font-semibold">เช็คลิสต์เบิก: ${borrowDone}/${req.borrow_checklist.length}</div>` : ''}
+                          ${req.isolation_photo_url ? `<button type="button" onclick="App.showPhotoModalByReqId('${escapeHtml(req.id)}', 'borrow')" class="inline-block mt-0.5 text-[10px] font-bold text-amber-700 hover:underline">📷 ดูรูปตอนยืม</button>` : ''}
                         </td>
                         <td class="py-3 px-3 space-y-0.5">
                           ${req.approval_status === 'RETURNED' ? `
@@ -2852,6 +2914,7 @@ const App = {
                             ${req.actual_return_time ? `<div class="text-[11px] text-sky-600 font-semibold">🔄 เวลาคืน: ${new Date(req.actual_return_time).toLocaleString('th-TH')}</div>` : ''}
                             ${req.actual_return_time ? `<div class="inline-block mt-0.5 px-2 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-200 text-[10px] font-bold">⏱️ รวมเวลายืม–คืน: ${escapeHtml(formatBorrowReturnDurationTh(req.start_time, req.actual_return_time))}</div>` : ''}
                             ${returnDone !== null ? `<div class="text-[10px] text-sky-700 font-semibold">เช็คลิสต์คืน: ${returnDone}/${req.return_checklist.length}</div>` : ''}
+                            ${req.return_photo_url ? `<div><button type="button" onclick="App.showPhotoModalByReqId('${escapeHtml(req.id)}', 'return')" class="mt-0.5 text-[10px] font-bold text-sky-700 hover:underline">📷 ดูรูปตอนคืน</button></div>` : ''}
                           ` : req.approval_status === 'APPROVED' ? `
                             <div class="text-[11px] font-semibold text-amber-700">ยังไม่ได้คืนกุญแจ</div>
                             <div class="inline-block mt-0.5 px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold">⏱️ นำกุญแจไปแล้ว: ${escapeHtml(formatBorrowReturnDurationTh(req.start_time))}</div>
@@ -2929,8 +2992,13 @@ const App = {
 
                     <div class="flex items-center gap-2 flex-wrap">
                       ${req.isolation_photo_url ? `
-                        <button type="button" onclick="App.showPhotoModalByReqId('${escapeHtml(req.id)}')" class="px-2.5 py-1 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 rounded-lg transition">
-                          📷 ดูรูปจุดตัดแยก
+                        <button type="button" onclick="App.showPhotoModalByReqId('${escapeHtml(req.id)}', 'borrow')" class="px-2.5 py-1 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 rounded-lg transition">
+                          📷 รูปตอนยืม
+                        </button>
+                      ` : ''}
+                      ${req.return_photo_url ? `
+                        <button type="button" onclick="App.showPhotoModalByReqId('${escapeHtml(req.id)}', 'return')" class="px-2.5 py-1 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 rounded-lg transition">
+                          📷 รูปตอนคืน
                         </button>
                       ` : ''}
                       <button type="button" onclick="App.showRequestDetailModal('${escapeHtml(req.id)}')" class="px-2.5 py-1 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg transition">
@@ -3082,6 +3150,16 @@ const App = {
                           </div>
                         </div>
 
+                        ${req.isolation_photo_url ? `
+                          <button type="button" onclick="App.showPhotoModalByReqId('${escapeHtml(req.id)}', 'borrow')" class="w-full p-2 rounded-xl border border-amber-200 bg-white hover:border-amber-400 transition flex items-center gap-2.5 text-left">
+                            <img src="${escapeHtml(req.isolation_photo_url)}" onerror="this.style.display='none'" class="w-12 h-12 object-cover rounded-lg border border-slate-200 shrink-0">
+                            <div class="text-xs min-w-0">
+                              <div class="font-bold text-amber-800">📷 รูปถ่ายตอนยืมอุปกรณ์</div>
+                              <div class="text-[10px] text-slate-500">คลิกเพื่อดูรูปขนาดใหญ่</div>
+                            </div>
+                          </button>
+                        ` : ''}
+
                         ${req.approver_comment ? `
                           <div class="text-[11px] px-2.5 py-1.5 rounded-lg ${req.approval_status === 'REJECTED' ? 'bg-rose-50 text-rose-800 border border-rose-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'}">
                             หมายเหตุ: "${escapeHtml(req.approver_comment)}"
@@ -3164,7 +3242,7 @@ const App = {
                         `}
                       </div>
 
-                      <!-- Stage 2 Footer: Return Receiver Signature / Return Action Button -->
+                      <!-- Stage 2 Footer: Return Photo Upload / Return Receiver Signature / Return Action Button -->
                       <div class="pt-3 border-t border-slate-200/80 space-y-2.5">
                         ${req.approval_status === 'RETURNED' ? `
                           <div class="p-2.5 rounded-xl border border-sky-200 bg-white flex items-center justify-between gap-2">
@@ -3177,7 +3255,39 @@ const App = {
                               <img src="${escapeHtml(req.return_signature)}" onclick="App.showSignatureModalByReqId('${escapeHtml(req.id)}', 'return')" class="h-8 w-16 object-contain bg-slate-50 rounded border border-slate-200 p-0.5 cursor-pointer hover:border-sky-400 shrink-0" title="คลิกเพื่อขยายลายเซ็น">
                             ` : `<span class="text-[10px] text-slate-400 italic">ไม่มีลายเซ็น</span>`}
                           </div>
+                          ${req.return_photo_url ? `
+                            <button type="button" onclick="App.showPhotoModalByReqId('${escapeHtml(req.id)}', 'return')" class="w-full p-2 rounded-xl border border-sky-200 bg-white hover:border-sky-400 transition flex items-center gap-2.5 text-left">
+                              <img src="${escapeHtml(req.return_photo_url)}" onerror="this.style.display='none'" class="w-12 h-12 object-cover rounded-lg border border-slate-200 shrink-0">
+                              <div class="text-xs min-w-0">
+                                <div class="font-bold text-sky-800">📷 รูปถ่ายตอนคืนอุปกรณ์ (หลังทำเสร็จ)</div>
+                                <div class="text-[10px] text-slate-500">คลิกเพื่อดูรูปขนาดใหญ่</div>
+                              </div>
+                            </button>
+                          ` : ''}
                         ` : req.approval_status === 'APPROVED' ? `
+                          <!-- Inline Return Equipment Photo Attachment -->
+                          <div class="p-2.5 rounded-xl border border-sky-200 bg-white space-y-2">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                              <span class="text-[11px] font-bold text-sky-900">📷 แนบรูปภาพคืนอุปกรณ์ตอนทำเสร็จ</span>
+                              <label for="cardRetPhotoInput_${safeId}" class="cursor-pointer px-2.5 py-1 text-[11px] font-bold rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition shrink-0">
+                                <span>ถ่ายภาพ / เลือกรูป</span>
+                                <input id="cardRetPhotoInput_${safeId}" type="file" accept="image/*" class="sr-only" onchange="App.handleReturnPhotoSelected(event, '${escapeHtml(req.id)}')">
+                              </label>
+                            </div>
+                            <div id="cardRetPhotoPreview_${safeId}" class="${this.returnPhotoDrafts[req.id] ? '' : 'hidden'} p-2 rounded-lg bg-sky-50/60 border border-sky-200 flex items-center justify-between gap-2">
+                              <div class="flex items-center gap-2 min-w-0">
+                                <img id="cardRetPhotoImg_${safeId}" src="${this.returnPhotoDrafts[req.id] ? escapeHtml(this.returnPhotoDrafts[req.id].base64) : ''}" alt="Return Preview" class="w-12 h-12 object-cover rounded-lg border border-sky-200 shrink-0">
+                                <div class="text-[11px] min-w-0">
+                                  <div id="cardRetPhotoName_${safeId}" class="font-bold text-slate-800 truncate">${this.returnPhotoDrafts[req.id] ? escapeHtml(this.returnPhotoDrafts[req.id].name) : ''}</div>
+                                  <div id="cardRetPhotoSize_${safeId}" class="text-[10px] text-slate-500">${this.returnPhotoDrafts[req.id] ? `ขนาด ${escapeHtml(this.returnPhotoDrafts[req.id].sizeKb)} KB` : ''}</div>
+                                </div>
+                              </div>
+                              <button type="button" onclick="App.clearReturnPhoto('${escapeHtml(req.id)}')" class="px-2 py-1 text-[10px] font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg shrink-0">
+                                ลบรูป
+                              </button>
+                            </div>
+                          </div>
+
                           <div class="text-[11px] text-slate-600 flex items-center justify-between gap-2 flex-wrap">
                             <span>🔑 ยืมตั้งแต่: <strong>${new Date(req.start_time).toLocaleString('th-TH')}</strong></span>
                             <span class="font-bold text-amber-700">⏱️ ยืมไปแล้ว ${escapeHtml(formatBorrowReturnDurationTh(req.start_time))}</span>
@@ -3676,6 +3786,31 @@ const App = {
               </div>
             </div>
           </div>
+
+          <div class="p-3.5 rounded-xl border border-sky-200 bg-sky-50/30 space-y-2">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <div class="text-xs font-bold text-sky-900">📷 แนบรูปภาพคืนอุปกรณ์ตอนทำเสร็จ</div>
+                <div class="text-[11px] text-slate-500">ถ่ายภาพหรืออัปโหลดรูปอุปกรณ์และจุดที่ปลดล็อกเรียบร้อยแล้ว (ไม่บังคับ, ขนาดไม่เกิน 10 MB)</div>
+              </div>
+              <label for="modalRetPhotoInput_${safeId}" class="cursor-pointer px-3 py-1.5 text-xs font-bold rounded-xl bg-white hover:bg-sky-100 text-sky-700 border border-sky-300 shadow-sm transition shrink-0">
+                <span>📷 ถ่ายภาพ / เลือกรูป</span>
+                <input id="modalRetPhotoInput_${safeId}" type="file" accept="image/*" class="sr-only" onchange="App.handleReturnPhotoSelected(event, '${escapeHtml(req.id)}')">
+              </label>
+            </div>
+            <div id="modalRetPhotoPreview_${safeId}" class="${this.returnPhotoDrafts[req.id] ? '' : 'hidden'} p-2.5 rounded-xl bg-white border border-sky-200 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-3 min-w-0">
+                <img id="modalRetPhotoImg_${safeId}" src="${this.returnPhotoDrafts[req.id] ? escapeHtml(this.returnPhotoDrafts[req.id].base64) : ''}" alt="Return Equipment Preview" class="w-14 h-14 object-cover rounded-lg border border-sky-200 shrink-0">
+                <div class="text-xs min-w-0">
+                  <div id="modalRetPhotoName_${safeId}" class="font-bold text-slate-800 truncate">${this.returnPhotoDrafts[req.id] ? escapeHtml(this.returnPhotoDrafts[req.id].name) : ''}</div>
+                  <div id="modalRetPhotoSize_${safeId}" class="text-[11px] text-slate-500">${this.returnPhotoDrafts[req.id] ? `ขนาด ${escapeHtml(this.returnPhotoDrafts[req.id].sizeKb)} KB` : ''}</div>
+                </div>
+              </div>
+              <button type="button" onclick="App.clearReturnPhoto('${escapeHtml(req.id)}')" class="px-2.5 py-1 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg shrink-0">
+                ลบรูป
+              </button>
+            </div>
+          </div>
         ` : ''}
 
         ${needsChecklist ? `
@@ -3836,15 +3971,19 @@ const App = {
     }
 
     const signatureData = SignaturePadManager.getDataUrl('lenderSignatureCanvas');
+    const returnPhoto = action === 'RETURN' ? (this.returnPhotoDrafts[requestId] || null) : null;
     const actionBtn = document.getElementById('confirmActionBtn');
     if (actionBtn) actionBtn.disabled = true;
 
     try {
-      const res = await window.ApiClient.executeRequestAction(requestId, action, comment, signatureData, checklistPayload, returnTimeIso);
+      const res = await window.ApiClient.executeRequestAction(requestId, action, comment, signatureData, checklistPayload, returnTimeIso, returnPhoto);
       if (res.success) {
         document.getElementById('actionModal')?.remove();
         if (this.checklistDrafts[requestId]) {
           delete this.checklistDrafts[requestId][phase];
+        }
+        if (action === 'RETURN') {
+          delete this.returnPhotoDrafts[requestId];
         }
         this.showToast(res.message, 'success');
         await this.refreshData();
@@ -3898,37 +4037,45 @@ const App = {
     document.body.appendChild(modal);
   },
 
-  showPhotoModalByReqId(reqId) {
+  showPhotoModalByReqId(reqId, kind = 'borrow') {
     const req = this.requests.find(r => r.id === reqId);
-    if (!req || !req.isolation_photo_url) return;
+    if (!req) return;
 
+    const isReturn = kind === 'return';
+    const photoUrl = isReturn ? req.return_photo_url : req.isolation_photo_url;
+    const blobName = isReturn ? req.return_azure_blob_blobname : req.azure_blob_blobname;
+    const containerName = isReturn ? req.return_azure_blob_container : req.azure_blob_container;
+    const modalTitle = isReturn ? 'รูปถ่ายตอนคืนอุปกรณ์ (หลังทำเสร็จ)' : 'รูปถ่ายตอนยืมอุปกรณ์';
+    if (!photoUrl) return;
+
+    document.getElementById('photoModal')?.remove();
     const modal = document.createElement('div');
-    modal.className = 'fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop';
+    modal.className = 'fixed inset-0 z-[60] flex items-center justify-center p-4 modal-backdrop';
     modal.id = 'photoModal';
 
-    const containerLabel = req.azure_blob_container
-      ? `Service: Microsoft Azure Blob Storage Container "${escapeHtml(req.azure_blob_container)}"`
+    const containerLabel = containerName
+      ? `Service: Microsoft Azure Blob Storage Container "${escapeHtml(containerName)}"`
       : 'Service: Microsoft Azure Blob Storage';
 
     modal.innerHTML = `
       <div class="bg-white rounded-2xl p-5 max-w-lg w-full shadow-2xl modal-content-animated space-y-4">
         <div class="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
-            <h3 class="font-bold text-slate-800 text-sm">รูปถ่ายจุดตัดแยกพลังงาน</h3>
+            <h3 class="font-bold text-slate-800 text-sm">${escapeHtml(modalTitle)}</h3>
             <span class="text-[11px] font-mono text-slate-400">${escapeHtml(req.lototo_code)}</span>
           </div>
           <button onclick="document.getElementById('photoModal').remove()" class="text-slate-400 hover:text-slate-600 text-xl font-bold">&times;</button>
         </div>
 
         <div class="rounded-xl overflow-hidden bg-slate-100 border border-slate-200 max-h-80 flex items-center justify-center min-h-[160px]">
-          <img src="${escapeHtml(req.isolation_photo_url)}" onerror="this.outerHTML='<div class=\\'p-6 text-xs text-slate-500 text-center\\'>ไม่สามารถโหลดรูปภาพจาก Azure Blob Storage ได้</div>'" class="max-h-80 w-full object-contain">
+          <img src="${escapeHtml(photoUrl)}" onerror="this.outerHTML='<div class=\\'p-6 text-xs text-slate-500 text-center\\'>ไม่สามารถโหลดรูปภาพจาก Azure Blob Storage ได้</div>'" class="max-h-80 w-full object-contain">
         </div>
 
         <div class="bg-blue-50 p-3 rounded-xl border border-blue-200 text-xs text-blue-900 space-y-1">
           <div class="font-bold flex items-center gap-1.5">
             <span>☁️</span> Cloud Storage Endpoint
           </div>
-          <div class="font-mono text-[11px] break-all text-blue-700">${escapeHtml(req.azure_blob_blobname || req.isolation_photo_url)}</div>
+          <div class="font-mono text-[11px] break-all text-blue-700">${escapeHtml(blobName || photoUrl)}</div>
           <div class="text-[10px] text-blue-500">${containerLabel}</div>
         </div>
 
@@ -3989,10 +4136,24 @@ const App = {
             <div>⏱️ ระยะเวลาที่เอาไปและเอามาคืน: <strong class="text-sky-700">${req.actual_return_time ? escapeHtml(formatBorrowReturnDurationTh(req.start_time, req.actual_return_time)) : req.approval_status === 'APPROVED' ? `นำกุญแจไปแล้ว ${escapeHtml(formatBorrowReturnDurationTh(req.start_time))}` : '-'}</strong></div>
           </div>
 
-          ${req.isolation_photo_url ? `
-            <div class="border border-slate-200 rounded-xl p-3 bg-slate-50">
-              <div class="font-bold text-slate-800 mb-2">รูปถ่ายจุดตัดแยกพลังงาน</div>
-              <img src="${escapeHtml(req.isolation_photo_url)}" onerror="this.outerHTML='<div class=\\'text-xs text-slate-400 text-center py-4\\'>ไม่สามารถโหลดรูปภาพได้</div>'" class="max-h-48 rounded-lg mx-auto object-cover">
+          ${(req.isolation_photo_url || req.return_photo_url) ? `
+            <div class="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-2">
+              <div class="font-bold text-sm text-slate-800">📷 หลักฐานรูปถ่ายอุปกรณ์ (ตอนยืม และ ตอนคืน)</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="bg-white p-2.5 rounded-xl border border-amber-200/80 space-y-1.5">
+                  <div class="font-semibold text-amber-800">📷 รูปถ่ายตอนยืมอุปกรณ์</div>
+                  ${req.isolation_photo_url ? `
+                    <img src="${escapeHtml(req.isolation_photo_url)}" onclick="App.showPhotoModalByReqId('${escapeHtml(req.id)}', 'borrow')" onerror="this.outerHTML='<div class=\\'text-xs text-slate-400 text-center py-4\\'>ไม่สามารถโหลดรูปภาพได้</div>'" class="h-36 w-full rounded-lg object-cover cursor-pointer border border-slate-200 hover:border-amber-400 transition" title="คลิกเพื่อดูรูปขนาดใหญ่">
+                  ` : `<div class="h-24 flex items-center justify-center text-slate-400 italic bg-slate-50 rounded-lg border border-dashed border-slate-200">ไม่มีรูปถ่ายตอนยืม</div>`}
+                </div>
+
+                <div class="bg-white p-2.5 rounded-xl border border-sky-200/80 space-y-1.5">
+                  <div class="font-semibold text-sky-800">📷 รูปถ่ายตอนคืนอุปกรณ์ (หลังทำเสร็จ)</div>
+                  ${req.return_photo_url ? `
+                    <img src="${escapeHtml(req.return_photo_url)}" onclick="App.showPhotoModalByReqId('${escapeHtml(req.id)}', 'return')" onerror="this.outerHTML='<div class=\\'text-xs text-slate-400 text-center py-4\\'>ไม่สามารถโหลดรูปภาพได้</div>'" class="h-36 w-full rounded-lg object-cover cursor-pointer border border-slate-200 hover:border-sky-400 transition" title="คลิกเพื่อดูรูปขนาดใหญ่">
+                  ` : `<div class="h-24 flex items-center justify-center text-slate-400 italic bg-slate-50 rounded-lg border border-dashed border-slate-200">${req.approval_status === 'RETURNED' ? 'ไม่มีรูปถ่ายตอนคืน' : 'รอแนบเมื่อคืนอุปกรณ์'}</div>`}
+                </div>
+              </div>
             </div>
           ` : ''}
 
