@@ -375,6 +375,84 @@ class DatabaseService {
     return this.findUserById(id, false);
   }
 
+  async deleteUserWithTransaction(id) {
+    const pool = await this.getPool();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+
+    try {
+      const existingRes = await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), id)
+        .query(`
+          SELECT id, username, name, position, responsible_area, role, phone, email, status, created_at, updated_at
+          FROM dbo.Users
+          WHERE id = @id
+        `);
+      const target = mapUserRow(existingRes.recordset[0], false);
+      if (!target) {
+        await transaction.rollback();
+        return null;
+      }
+
+      if (target.role === 'ADMIN') {
+        const otherAdminRes = await new sql.Request(transaction)
+          .input('id', sql.NVarChar(50), id)
+          .query(`
+            SELECT COUNT(*) AS total
+            FROM dbo.Users
+            WHERE role = 'ADMIN' AND status = 'ACTIVE' AND id <> @id
+          `);
+        if (Number(otherAdminRes.recordset[0]?.total || 0) === 0) {
+          const err = new Error('ไม่สามารถลบผู้ดูแลระบบ (Admin) คนสุดท้ายในระบบได้');
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+
+      const activeEqRes = await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), id)
+        .query(`
+          SELECT TOP 1 lototo_code
+          FROM dbo.LototoEquipment
+          WHERE current_borrower_id = @id
+            AND equipment_status IN ('BORROWED', 'LOCKED')
+        `);
+      if (activeEqRes.recordset[0]) {
+        const code = activeEqRes.recordset[0].lototo_code;
+        const err = new Error(`ไม่สามารถลบบัญชีนี้ได้ เนื่องจากยังมีอุปกรณ์ LOTOTO (${code}) ที่ยืมค้างอยู่ กรุณารับคืนอุปกรณ์ก่อนลบบัญชี`);
+        err.statusCode = 409;
+        throw err;
+      }
+
+      // Preserve historical LOTOTO records & audit names while releasing user FK references
+      await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), id)
+        .query('UPDATE dbo.LototoEquipment SET current_borrower_id = NULL WHERE current_borrower_id = @id');
+
+      await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), id)
+        .query('UPDATE dbo.ApprovalRequests SET requester_id = NULL WHERE requester_id = @id');
+
+      await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), id)
+        .query('UPDATE dbo.ApprovalRequests SET approver_id = NULL WHERE approver_id = @id');
+
+      await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), id)
+        .query('UPDATE dbo.ApprovalRequests SET return_receiver_id = NULL WHERE return_receiver_id = @id');
+
+      await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), id)
+        .query('DELETE FROM dbo.Users WHERE id = @id');
+
+      await transaction.commit();
+      return target;
+    } catch (err) {
+      try { await transaction.rollback(); } catch (_) {}
+      throw err;
+    }
+  }
+
   async listEquipment() {
     const pool = await this.getPool();
     const res = await pool

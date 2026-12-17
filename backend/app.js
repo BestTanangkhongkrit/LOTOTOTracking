@@ -447,7 +447,7 @@ function createApp({ config, db, storage }) {
 
       const passwordHash = await bcrypt.hash(password, 12);
       const user = await db.createUser({
-        id: `USR-${Date.now()}`,
+        id: `USR-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
         username,
         password_hash: passwordHash,
         name,
@@ -568,7 +568,7 @@ function createApp({ config, db, storage }) {
 
     const passwordHash = await bcrypt.hash(password, 12);
     const created = await db.createUser({
-      id: `USR-${Date.now()}`,
+      id: `USR-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       username,
       password_hash: passwordHash,
       name,
@@ -584,6 +584,42 @@ function createApp({ config, db, storage }) {
 
   app.post('/api/users', ensureAuthAndDbReady, requireAuth, requireAdmin, asyncHandler(handleUpsertUser));
   app.put('/api/users/:id', ensureAuthAndDbReady, requireAuth, requireAdmin, asyncHandler(handleUpsertUser));
+
+  app.delete(
+    '/api/users/:id',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = sanitizeText(req.params.id, 50);
+      if (!id) {
+        return res.status(400).json({
+          success: false,
+          message: 'รหัสผู้ใช้งานไม่ถูกต้อง'
+        });
+      }
+      if (id === req.user.id) {
+        return res.status(400).json({
+          success: false,
+          message: 'ไม่สามารถลบบัญชีของตัวเองที่กำลังใช้งานอยู่ได้'
+        });
+      }
+
+      const deleted = await db.deleteUserWithTransaction(id);
+      if (!deleted) {
+        return res.status(404).json({
+          success: false,
+          message: 'ไม่พบผู้ใช้งานที่ต้องการลบ'
+        });
+      }
+
+      return res.json({
+        success: true,
+        deleted,
+        message: `ลบบัญชีผู้ใช้งาน "${deleted.name}" (@${deleted.username}) เรียบร้อยแล้ว`
+      });
+    })
+  );
 
   // 9. LOTOTO Equipment
   app.get(

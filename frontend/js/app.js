@@ -3409,11 +3409,15 @@ const App = {
                   }[u.role] || 'bg-gray-100 text-gray-800 border-gray-200';
                   const roleText = u.role === 'ADMIN' ? 'ADMIN (ผู้อนุมัติ)' : 'OPERATOR';
                   const isActive = u.status === 'ACTIVE';
+                  const isSelf = this.currentUser && u.id === this.currentUser.id;
 
                   return `
                     <tr class="hover:bg-slate-50/80 transition">
                       <td class="py-3 px-4">
-                        <div class="font-bold text-slate-800">${escapeHtml(u.name)}</div>
+                        <div class="font-bold text-slate-800 flex items-center gap-1.5 flex-wrap">
+                          <span>${escapeHtml(u.name)}</span>
+                          ${isSelf ? '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">คุณ</span>' : ''}
+                        </div>
                         <div class="text-[11px] text-slate-400 font-mono">@${escapeHtml(u.username)}</div>
                       </td>
                       <td class="py-3 px-4 font-medium text-slate-700">${escapeHtml(u.position)}</td>
@@ -3434,9 +3438,16 @@ const App = {
                         </span>
                       </td>
                       <td class="py-3 px-4 text-right">
-                        <button onclick="App.showEditUserModal('${escapeHtml(u.id)}')" class="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition">
-                          แก้ไข
-                        </button>
+                        <div class="inline-flex items-center justify-end gap-1.5">
+                          <button type="button" onclick="App.showEditUserModal('${escapeHtml(u.id)}')" class="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition">
+                            แก้ไข
+                          </button>
+                          ${!isSelf ? `
+                            <button type="button" onclick="App.openDeleteUserModal('${escapeHtml(u.id)}')" class="px-2.5 py-1 text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg transition" title="ลบบัญชีผู้ใช้นี้">
+                              🗑️ ลบ
+                            </button>
+                          ` : ''}
+                        </div>
                       </td>
                     </tr>
                   `;
@@ -4463,6 +4474,86 @@ const App = {
       this.renderManageAccount(document.getElementById('mainContent'));
     } else {
       this.showToast(res.message || 'ไม่สามารถอัปเดตข้อมูลได้', 'info');
+    }
+  },
+
+  openDeleteUserModal(userId) {
+    if (!this.isAdmin()) {
+      this.showToast('เฉพาะ Admin เท่านั้นที่สามารถลบบัญชีผู้ใช้ได้', 'info');
+      return;
+    }
+    const user = this.users.find(u => u.id === userId);
+    if (!user) return;
+    if (this.currentUser && user.id === this.currentUser.id) {
+      this.showToast('ไม่สามารถลบบัญชีของตัวเองที่กำลังใช้งานอยู่ได้', 'info');
+      return;
+    }
+
+    document.getElementById('deleteUserModal')?.remove();
+    const modal = document.createElement('div');
+    modal.className = 'fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop';
+    modal.id = 'deleteUserModal';
+
+    const roleLabel = user.role === 'ADMIN' ? 'ADMIN (ผู้อนุมัติ)' : 'OPERATOR';
+
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl modal-content-animated space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h3 class="font-bold text-rose-700 text-base">🗑️ ยืนยันการลบบัญชีผู้ใช้งาน</h3>
+          <button type="button" onclick="document.getElementById('deleteUserModal').remove()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs space-y-1.5 text-slate-700">
+          <div>ชื่อ - นามสกุล: <strong class="text-slate-900">${escapeHtml(user.name)}</strong></div>
+          <div>ชื่อผู้ใช้: <strong class="font-mono text-slate-900">@${escapeHtml(user.username)}</strong></div>
+          <div>ตำแหน่ง: <strong>${escapeHtml(user.position || '-')}</strong></div>
+          <div>สิทธิ์การใช้งาน: <strong>${escapeHtml(roleLabel)}</strong></div>
+        </div>
+
+        <div class="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-3 text-xs leading-relaxed">
+          ⚠️ เมื่อยืนยัน บัญชีผู้ใช้นี้จะถูกลบออกจากระบบถาวรและไม่สามารถเข้าสู่ระบบได้อีก (ประวัติการยืม–คืนอุปกรณ์ LOTOTO ที่ผ่านมาจะยังคงถูกเก็บรักษาไว้)
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" onclick="document.getElementById('deleteUserModal').remove()" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200">
+            ยกเลิก
+          </button>
+          <button type="button" id="confirmDeleteUserBtn" onclick="App.confirmDeleteUser('${escapeHtml(user.id)}')" class="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 rounded-xl shadow transition">
+            🗑️ ยืนยันลบบัญชี
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+  },
+
+  async confirmDeleteUser(userId) {
+    if (!this.isAdmin()) {
+      this.showToast('เฉพาะ Admin เท่านั้นที่สามารถลบบัญชีผู้ใช้ได้', 'info');
+      return;
+    }
+    const btn = document.getElementById('confirmDeleteUserBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'กำลังลบ...';
+    }
+
+    try {
+      const res = await window.ApiClient.deleteUser(userId);
+      if (res.success) {
+        document.getElementById('deleteUserModal')?.remove();
+        this.showToast(res.message || 'ลบบัญชีผู้ใช้งานเรียบร้อยแล้ว', 'success');
+        await this.refreshData();
+        this.renderManageAccount(document.getElementById('mainContent'));
+      } else {
+        this.showToast(res.message || 'ไม่สามารถลบบัญชีผู้ใช้ได้', 'info');
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '🗑️ ยืนยันลบบัญชี';
+      }
     }
   },
 

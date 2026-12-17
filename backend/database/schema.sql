@@ -53,7 +53,7 @@ BEGIN
     CREATE TABLE dbo.ApprovalRequests (
         id NVARCHAR(50) PRIMARY KEY,
         request_number NVARCHAR(50) NOT NULL UNIQUE,
-        requester_id NVARCHAR(50) NOT NULL FOREIGN KEY REFERENCES dbo.Users(id),
+        requester_id NVARCHAR(50) NULL FOREIGN KEY REFERENCES dbo.Users(id),
         name NVARCHAR(100) NOT NULL,
         position NVARCHAR(100) NOT NULL,
         responsible_area NVARCHAR(100) NOT NULL,
@@ -169,6 +169,41 @@ END;
 IF COL_LENGTH('dbo.ApprovalRequests', 'return_azure_blob_blobname') IS NULL
 BEGIN
     ALTER TABLE dbo.ApprovalRequests ADD return_azure_blob_blobname NVARCHAR(255) NULL;
+END;
+
+-- Allow deleting user accounts while preserving historical LOTOTO records
+IF EXISTS (
+    SELECT 1
+    FROM sys.columns
+    WHERE object_id = OBJECT_ID('dbo.ApprovalRequests')
+      AND name = 'requester_id'
+      AND is_nullable = 0
+)
+BEGIN
+    DECLARE @dropReqFkSql NVARCHAR(MAX) = N'';
+    SELECT @dropReqFkSql = @dropReqFkSql + N'ALTER TABLE dbo.ApprovalRequests DROP CONSTRAINT ' + QUOTENAME(fk.name) + N'; '
+    FROM sys.foreign_keys AS fk
+    INNER JOIN sys.foreign_key_columns AS fkc ON fk.object_id = fkc.constraint_object_id
+    INNER JOIN sys.columns AS cp ON fkc.parent_object_id = cp.object_id AND fkc.parent_column_id = cp.column_id
+    WHERE fk.parent_object_id = OBJECT_ID('dbo.ApprovalRequests')
+      AND cp.name = 'requester_id';
+
+    IF LEN(@dropReqFkSql) > 0
+        EXEC sp_executesql @dropReqFkSql;
+
+    EXEC(N'ALTER TABLE dbo.ApprovalRequests ALTER COLUMN requester_id NVARCHAR(50) NULL;');
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM sys.foreign_keys AS fk
+        INNER JOIN sys.foreign_key_columns AS fkc ON fk.object_id = fkc.constraint_object_id
+        INNER JOIN sys.columns AS cp ON fkc.parent_object_id = cp.object_id AND fkc.parent_column_id = cp.column_id
+        WHERE fk.parent_object_id = OBJECT_ID('dbo.ApprovalRequests')
+          AND cp.name = 'requester_id'
+    )
+    BEGIN
+        EXEC(N'ALTER TABLE dbo.ApprovalRequests ADD CONSTRAINT FK_ApprovalRequests_Requester FOREIGN KEY (requester_id) REFERENCES dbo.Users(id);');
+    END;
 END;
 
 -- ------------------------------------------------------------------------------

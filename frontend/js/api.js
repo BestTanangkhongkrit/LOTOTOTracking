@@ -155,6 +155,12 @@ const ApiClient = {
     });
   },
 
+  async deleteUser(userId) {
+    return this.request(`/users/${encodeURIComponent(userId)}`, {
+      method: 'DELETE'
+    });
+  },
+
   async getEquipment() {
     const data = await this.request('/equipment');
     if (!data.success) throw new Error(data.message || 'ไม่สามารถโหลดรายการอุปกรณ์ได้');

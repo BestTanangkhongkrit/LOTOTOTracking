@@ -100,6 +100,45 @@ class InMemorySqlDbDouble {
     return this.findUserById(id, false);
   }
 
+  async deleteUserWithTransaction(id) {
+    const idx = this.users.findIndex(u => u.id === id);
+    if (idx === -1) return null;
+    const target = this.users[idx];
+
+    if (target.role === 'ADMIN') {
+      const otherActiveAdmins = this.users.filter(
+        u => u.role === 'ADMIN' && u.status === 'ACTIVE' && u.id !== id
+      );
+      if (otherActiveAdmins.length === 0) {
+        const err = new Error('ไม่สามารถลบผู้ดูแลระบบ (Admin) คนสุดท้ายในระบบได้');
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+
+    const activeEq = this.equipment.find(
+      eq => eq.current_borrower_id === id && (eq.equipment_status === 'BORROWED' || eq.equipment_status === 'LOCKED')
+    );
+    if (activeEq) {
+      const err = new Error(`ไม่สามารถลบบัญชีนี้ได้ เนื่องจากยังมีอุปกรณ์ LOTOTO (${activeEq.lototo_code}) ที่ยืมค้างอยู่ กรุณารับคืนอุปกรณ์ก่อนลบบัญชี`);
+      err.statusCode = 409;
+      throw err;
+    }
+
+    for (const eq of this.equipment) {
+      if (eq.current_borrower_id === id) eq.current_borrower_id = null;
+    }
+    for (const req of this.requests) {
+      if (req.requester_id === id) req.requester_id = null;
+      if (req.approver_id === id) req.approver_id = null;
+      if (req.return_receiver_id === id) req.return_receiver_id = null;
+    }
+
+    const [removed] = this.users.splice(idx, 1);
+    const { password_hash, ...safe } = removed;
+    return safe;
+  }
+
   async listEquipment() {
     return this.equipment.map(eq => {
       const borrower = eq.current_borrower_id
@@ -1095,4 +1134,140 @@ test('Borrow-to-return linked duration calculation and return equipment photo up
   });
   assert.equal(duplicateReturn.status, 409);
   assert.equal(storage.uploads.length, 1);
+});
+
+test('Admin user deletion protects self, active equipment, and preserves historical requests', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => server.close());
+
+  const adminSetup = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'del_admin',
+      password: 'StrongPassword123',
+      name: 'Primary Admin',
+      position: 'ช่างซ่อมบำรุง',
+      responsible_area: 'PD1'
+    }
+  });
+  assert.equal(adminSetup.status, 201);
+  const adminToken = adminSetup.data.token;
+  const adminId = adminSetup.data.user.id;
+
+  const opCreate = await jsonFetch(`${baseUrl}/api/users`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      username: 'del_operator',
+      password: 'OperatorPassword123',
+      name: 'Temp Operator',
+      position: 'พนักงานคุมเครื่อง',
+      responsible_area: 'PD1 / PD1 Pack',
+      role: 'OPERATOR'
+    }
+  });
+  assert.equal(opCreate.status, 201);
+  const opId = opCreate.data.user.id;
+
+  const opLogin = await jsonFetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    body: { username: 'del_operator', password: 'OperatorPassword123' }
+  });
+  assert.equal(opLogin.status, 200);
+  const opToken = opLogin.data.token;
+
+  // Non-admin cannot delete users
+  const opDelAttempt = await jsonFetch(`${baseUrl}/api/users/${encodeURIComponent(adminId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${opToken}` }
+  });
+  assert.equal(opDelAttempt.status, 403);
+
+  // Admin cannot delete own account
+  const selfDelAttempt = await jsonFetch(`${baseUrl}/api/users/${encodeURIComponent(adminId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(selfDelAttempt.status, 400);
+
+  // Operator borrows equipment -> deleting while active must fail with 409
+  await jsonFetch(`${baseUrl}/api/equipment`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { lototo_code: 'LOTO-DEL-01', name: 'Lock Del #1', category: 'Padlock', storage_location: 'PD1' }
+  });
+
+  const borrowRes = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${opToken}` },
+    body: {
+      lototo_code: 'LOTO-DEL-01',
+      target_machine_tag: 'PACK-01',
+      work_area_group: 'PD1 Pack',
+      work_description: 'Belt inspection',
+      start_time: '2026-12-17T02:00:00Z',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      approval_status: 'APPROVED',
+      approver_id: adminId,
+      approver_password: 'StrongPassword123',
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(borrowRes.status, 201);
+  const reqId = borrowRes.data.request.id;
+
+  const activeDelAttempt = await jsonFetch(`${baseUrl}/api/users/${encodeURIComponent(opId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(activeDelAttempt.status, 409);
+
+  // Return equipment, then Admin deletes operator successfully
+  const retRes = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      request_id: reqId,
+      action: 'RETURN',
+      return_time: '2026-12-17T03:00:00Z',
+      return_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(retRes.status, 200);
+
+  const delOk = await jsonFetch(`${baseUrl}/api/users/${encodeURIComponent(opId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delOk.status, 200);
+  assert.equal(delOk.data.deleted.username, 'del_operator');
+
+  // Deleted user can no longer authenticate or use previous token
+  const loginAfterDel = await jsonFetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    body: { username: 'del_operator', password: 'OperatorPassword123' }
+  });
+  assert.equal(loginAfterDel.status, 401);
+
+  const meAfterDel = await jsonFetch(`${baseUrl}/api/auth/me`, {
+    headers: { Authorization: `Bearer ${opToken}` }
+  });
+  assert.equal(meAfterDel.status, 401);
+
+  // Historical LOTOTO request is preserved with borrower's name intact
+  const reqListAfterDel = await jsonFetch(`${baseUrl}/api/requests`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(reqListAfterDel.status, 200);
+  const preservedReq = reqListAfterDel.data.requests.find(r => r.id === reqId);
+  assert.ok(preservedReq);
+  assert.equal(preservedReq.name, 'Temp Operator');
+  assert.equal(preservedReq.requester_id, null);
+
+  // Deleting again returns 404
+  const delAgain = await jsonFetch(`${baseUrl}/api/users/${encodeURIComponent(opId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delAgain.status, 404);
 });
