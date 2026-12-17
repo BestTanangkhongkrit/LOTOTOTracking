@@ -1271,3 +1271,51 @@ test('Admin user deletion protects self, active equipment, and preserves histori
   });
   assert.equal(delAgain.status, 404);
 });
+
+test('PD1 sub-areas sort as LINE ICE followed by LINE 1 through LINE 10', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => server.close());
+
+  const adminSetup = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'sort_admin',
+      password: 'StrongPassword123',
+      name: 'Sort Admin',
+      position: 'ช่างซ่อมบำรุง',
+      responsible_area: 'PD1'
+    }
+  });
+  assert.equal(adminSetup.status, 201);
+  const adminToken = adminSetup.data.token;
+
+  const scrambled = [
+    'LINE 10', 'LINE 2', 'LINE 1', 'LINE ICE', 'LINE 9',
+    'LINE 4', 'LINE 7', 'LINE 3', 'LINE 8', 'LINE 5', 'LINE 6'
+  ];
+
+  for (const name of scrambled) {
+    const createRes = await jsonFetch(`${baseUrl}/api/work-areas`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: { main_area: 'PD1', sub_group: 'PD1 Pack', name }
+    });
+    assert.equal(createRes.status, 201);
+  }
+
+  const getRes = await jsonFetch(`${baseUrl}/api/work-areas`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(getRes.status, 200);
+
+  const expectedOrder = [
+    'LINE ICE', 'LINE 1', 'LINE 2', 'LINE 3', 'LINE 4',
+    'LINE 5', 'LINE 6', 'LINE 7', 'LINE 8', 'LINE 9', 'LINE 10'
+  ];
+
+  const flatNames = getRes.data.workAreas.map(w => w.name);
+  assert.deepEqual(flatNames, expectedOrder);
+
+  const pd1Pack = getRes.data.hierarchy.find(m => m.code === 'PD1').groups.find(g => g.code === 'PD1 Pack');
+  assert.deepEqual(pd1Pack.sub_areas.map(s => s.name), expectedOrder);
+});

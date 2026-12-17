@@ -50,6 +50,37 @@ function groupToSlug(groupCode) {
   return String(groupCode || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
 }
 
+function getWorkAreaSubRank(area) {
+  const name = String((area && area.name) || '').trim();
+  const mainArea = String((area && area.main_area) || '').trim().toUpperCase();
+  const normalized = name.replace(/[\s_-]+/g, ' ').trim().toUpperCase();
+
+  if (mainArea === 'PD1' || !mainArea) {
+    if (/^LINE\s*ICE$/.test(normalized)) {
+      return { bucket: 0, num: 0 };
+    }
+    const lineMatch = normalized.match(/^LINE\s*(\d+)$/);
+    if (lineMatch) {
+      return { bucket: 1, num: parseInt(lineMatch[1], 10) };
+    }
+  }
+  return { bucket: 2, num: 0 };
+}
+
+function compareWorkAreaSubAreas(a, b) {
+  const rankA = getWorkAreaSubRank(a);
+  const rankB = getWorkAreaSubRank(b);
+  if (rankA.bucket !== rankB.bucket) {
+    return rankA.bucket - rankB.bucket;
+  }
+  if (rankA.bucket === 1 && rankA.num !== rankB.num) {
+    return rankA.num - rankB.num;
+  }
+  const nameA = String((a && a.name) || '').trim();
+  const nameB = String((b && b.name) || '').trim();
+  return nameA.localeCompare(nameB, 'th', { numeric: true, sensitivity: 'base' });
+}
+
 function formatBorrowReturnDurationTh(startIso, endIso = new Date()) {
   if (!startIso || !endIso) return '-';
   const startMs = new Date(startIso).getTime();
@@ -353,7 +384,7 @@ const App = {
         code: group.code,
         label: group.label,
         main_area: group.main_area,
-        sub_areas: workAreas.filter(w => w.sub_group === group.code)
+        sub_areas: workAreas.filter(w => w.sub_group === group.code).sort(compareWorkAreaSubAreas)
       }))
     }));
   },
@@ -401,9 +432,15 @@ const App = {
     this.requests = results[1] || [];
     this.approvers = results[2] || [];
     const areaData = results[3] || { hierarchy: [], workAreas: [] };
-    this.workAreas = areaData.workAreas || [];
+    this.workAreas = (areaData.workAreas || []).slice().sort(compareWorkAreaSubAreas);
     this.workAreaHierarchy = Array.isArray(areaData.hierarchy) && areaData.hierarchy.length > 0
-      ? areaData.hierarchy
+      ? areaData.hierarchy.map(main => ({
+          ...main,
+          groups: (main.groups || []).map(group => ({
+            ...group,
+            sub_areas: (group.sub_areas || []).slice().sort(compareWorkAreaSubAreas)
+          }))
+        }))
       : this.buildLocalWorkAreaHierarchy(this.workAreas);
     this.positions = Array.isArray(results[4]) ? results[4] : [];
     this.users = this.isAdmin() ? (results[5] || []) : [];
@@ -2080,7 +2117,7 @@ const App = {
       return;
     }
 
-    const subAreas = this.workAreas.filter(w => w.sub_group === groupCode);
+    const subAreas = this.workAreas.filter(w => w.sub_group === groupCode).sort(compareWorkAreaSubAreas);
     if (subAreas.length === 0) {
       subSel.innerHTML = '<option value="">-- ยังไม่มีพื้นที่ย่อย (ใช้ระดับกลุ่มงาน) --</option>';
       subSel.disabled = true;
@@ -2126,7 +2163,7 @@ const App = {
   },
 
   renderQuickWorkAreaModalList(groupCode) {
-    const subs = this.workAreas.filter(w => w.sub_group === groupCode);
+    const subs = this.workAreas.filter(w => w.sub_group === groupCode).sort(compareWorkAreaSubAreas);
     if (subs.length === 0) {
       return `
         <div class="text-center py-5 px-3 border-2 border-dashed border-slate-200 rounded-xl bg-slate-50/60 text-xs text-slate-400">

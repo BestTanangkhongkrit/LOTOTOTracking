@@ -47,6 +47,60 @@ const WORK_AREA_GROUP_MAP = new Map([
 
 const ALLOWED_MAIN_AREAS = new Set(['PD1', 'PD2']);
 
+const WORK_AREA_GROUP_ORDER = new Map([
+  ['PD1 Pack', 0],
+  ['PD1 Mix', 1],
+  ['ท้ายไลน์ 1', 2],
+  ['PD2 Pack', 3],
+  ['PD2 Mix', 4],
+  ['ท้ายไลน์ 2', 5]
+]);
+
+function getWorkAreaSubRank(area) {
+  const name = String((area && area.name) || '').trim();
+  const mainArea = String((area && area.main_area) || '').trim().toUpperCase();
+  const normalized = name.replace(/[\s_-]+/g, ' ').trim().toUpperCase();
+
+  if (mainArea === 'PD1' || !mainArea) {
+    if (/^LINE\s*ICE$/.test(normalized)) {
+      return { bucket: 0, num: 0 };
+    }
+    const lineMatch = normalized.match(/^LINE\s*(\d+)$/);
+    if (lineMatch) {
+      return { bucket: 1, num: parseInt(lineMatch[1], 10) };
+    }
+  }
+  return { bucket: 2, num: 0 };
+}
+
+function compareWorkAreaSubAreas(a, b) {
+  const rankA = getWorkAreaSubRank(a);
+  const rankB = getWorkAreaSubRank(b);
+  if (rankA.bucket !== rankB.bucket) {
+    return rankA.bucket - rankB.bucket;
+  }
+  if (rankA.bucket === 1 && rankA.num !== rankB.num) {
+    return rankA.num - rankB.num;
+  }
+  const nameA = String((a && a.name) || '').trim();
+  const nameB = String((b && b.name) || '').trim();
+  return nameA.localeCompare(nameB, 'th', { numeric: true, sensitivity: 'base' });
+}
+
+function sortWorkAreas(workAreas = []) {
+  return [...workAreas].sort((a, b) => {
+    const mainA = a && a.main_area === 'PD1' ? 0 : a && a.main_area === 'PD2' ? 1 : 2;
+    const mainB = b && b.main_area === 'PD1' ? 0 : b && b.main_area === 'PD2' ? 1 : 2;
+    if (mainA !== mainB) return mainA - mainB;
+
+    const grpA = WORK_AREA_GROUP_ORDER.has(a && a.sub_group) ? WORK_AREA_GROUP_ORDER.get(a.sub_group) : 99;
+    const grpB = WORK_AREA_GROUP_ORDER.has(b && b.sub_group) ? WORK_AREA_GROUP_ORDER.get(b.sub_group) : 99;
+    if (grpA !== grpB) return grpA - grpB;
+
+    return compareWorkAreaSubAreas(a, b);
+  });
+}
+
 function buildWorkAreaHierarchy(workAreas = []) {
   return WORK_AREA_HIERARCHY.map(main => ({
     code: main.code,
@@ -55,7 +109,7 @@ function buildWorkAreaHierarchy(workAreas = []) {
       code: group.code,
       label: group.label,
       main_area: group.main_area,
-      sub_areas: workAreas.filter(w => w.sub_group === group.code)
+      sub_areas: workAreas.filter(w => w.sub_group === group.code).sort(compareWorkAreaSubAreas)
     }))
   }));
 }
@@ -686,7 +740,7 @@ function createApp({ config, db, storage }) {
     ensureAuthAndDbReady,
     requireAuth,
     asyncHandler(async (req, res) => {
-      const workAreas = await db.listWorkAreas();
+      const workAreas = sortWorkAreas(await db.listWorkAreas());
       res.json({
         success: true,
         hierarchy: buildWorkAreaHierarchy(workAreas),
