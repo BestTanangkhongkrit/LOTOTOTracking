@@ -707,11 +707,11 @@ test('Work areas API: PD1/PD2 hierarchy, Pack/Mix groups, add/delete sub-areas, 
   );
   assert.deepEqual(
     initialAreas.data.hierarchy[0].groups.map(g => g.code),
-    ['PD1 Pack', 'PD1 Mix', 'ท้ายไลน์ 1']
+    ['PD1 Pack', 'PD1 Mix']
   );
   assert.deepEqual(
     initialAreas.data.hierarchy[1].groups.map(g => g.code),
-    ['PD2 Pack', 'PD2 Mix', 'ท้ายไลน์ 2']
+    ['PD2 Pack', 'PD2 Mix']
   );
   assert.equal(initialAreas.data.workAreas.length, 0);
 
@@ -767,18 +767,28 @@ test('Work areas API: PD1/PD2 hierarchy, Pack/Mix groups, add/delete sub-areas, 
   const addTail1 = await jsonFetch(`${baseUrl}/api/work-areas`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${adminToken}` },
-    body: { sub_group: 'ท้ายไลน์ 1', name: 'Palletizer 1' }
+    body: { sub_group: 'PD1 Pack', name: 'ท้ายไลน์ 1' }
   });
   assert.equal(addTail1.status, 201);
   assert.equal(addTail1.data.workArea.main_area, 'PD1');
+  assert.equal(addTail1.data.workArea.sub_group, 'PD1 Pack');
 
   const addTail2 = await jsonFetch(`${baseUrl}/api/work-areas`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${adminToken}` },
-    body: { sub_group: 'ท้ายไลน์ 2', name: 'Palletizer 2' }
+    body: { sub_group: 'PD2 Pack', name: 'ท้ายไลน์ 2' }
   });
   assert.equal(addTail2.status, 201);
   assert.equal(addTail2.data.workArea.main_area, 'PD2');
+  assert.equal(addTail2.data.workArea.sub_group, 'PD2 Pack');
+
+  // Legacy 'ท้ายไลน์ 1' as top-level sub_group is rejected
+  const legacyTailGroup = await jsonFetch(`${baseUrl}/api/work-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { sub_group: 'ท้ายไลน์ 1', name: 'Palletizer 1' }
+  });
+  assert.equal(legacyTailGroup.status, 400);
 
   // 5. Request created with work_area_id stores full hierarchy snapshot
   const addEq = await jsonFetch(`${baseUrl}/api/equipment`, {
@@ -1081,8 +1091,16 @@ test('Borrow-to-return linked duration calculation and return equipment photo up
   await jsonFetch(`${baseUrl}/api/equipment`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${adminToken}` },
-    body: { lototo_code: 'LOTO-TIME-01', name: 'Lock Time #1', category: 'Padlock', storage_location: 'PD1 / ท้ายไลน์ 1' }
+    body: { lototo_code: 'LOTO-TIME-01', name: 'Lock Time #1', category: 'Padlock', storage_location: 'PD1 / PD1 Pack / ท้ายไลน์ 1' }
   });
+
+  const tail1Sub = await jsonFetch(`${baseUrl}/api/work-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { sub_group: 'PD1 Pack', name: 'ท้ายไลน์ 1' }
+  });
+  assert.equal(tail1Sub.status, 201);
+  const tail1SubId = tail1Sub.data.workArea.id;
 
   // Borrow with only start_time + mandatory dual signatures (no expected_end_time / energy_types)
   const borrowRes = await jsonFetch(`${baseUrl}/api/requests`, {
@@ -1091,7 +1109,7 @@ test('Borrow-to-return linked duration calculation and return equipment photo up
     body: {
       lototo_code: 'LOTO-TIME-01',
       target_machine_tag: 'PALLETIZER-01',
-      work_area_group: 'ท้ายไลน์ 1',
+      work_area_id: tail1SubId,
       work_description: 'Adjust end-of-line sensor',
       start_time: '2026-12-16T08:00:00Z',
       borrower_signature: 'data:image/png;base64,iVBORw0KGgo=',
@@ -1103,7 +1121,8 @@ test('Borrow-to-return linked duration calculation and return equipment photo up
   assert.equal(borrowRes.status, 201);
   assert.equal(borrowRes.data.request.approval_status, 'APPROVED');
   assert.equal(borrowRes.data.request.work_area_main, 'PD1');
-  assert.equal(borrowRes.data.request.work_area_group, 'ท้ายไลน์ 1');
+  assert.equal(borrowRes.data.request.work_area_group, 'PD1 Pack');
+  assert.equal(borrowRes.data.request.work_area_sub, 'ท้ายไลน์ 1');
   const reqId = borrowRes.data.request.id;
 
   // Return earlier than borrow time fails with 400
@@ -1322,7 +1341,7 @@ test('PD1 sub-areas sort as LINE ICE followed by LINE 1 through LINE 10', async 
   const adminToken = adminSetup.data.token;
 
   const scrambled = [
-    'LINE 10', 'LINE 2', 'LINE 1', 'LINE ICE', 'LINE 9',
+    'ท้ายไลน์ 1', 'LINE 10', 'LINE 2', 'LINE 1', 'LINE ICE', 'LINE 9',
     'LINE 4', 'LINE 7', 'LINE 3', 'LINE 8', 'LINE 5', 'LINE 6'
   ];
 
@@ -1342,7 +1361,7 @@ test('PD1 sub-areas sort as LINE ICE followed by LINE 1 through LINE 10', async 
 
   const expectedOrder = [
     'LINE ICE', 'LINE 1', 'LINE 2', 'LINE 3', 'LINE 4',
-    'LINE 5', 'LINE 6', 'LINE 7', 'LINE 8', 'LINE 9', 'LINE 10'
+    'LINE 5', 'LINE 6', 'LINE 7', 'LINE 8', 'LINE 9', 'LINE 10', 'ท้ายไลน์ 1'
   ];
 
   const flatNames = getRes.data.workAreas.map(w => w.name);

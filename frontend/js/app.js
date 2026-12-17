@@ -21,8 +21,7 @@ const DEFAULT_WORK_AREA_STRUCTURE = [
     label: 'PD1',
     groups: [
       { code: 'PD1 Pack', label: 'PD1 Pack', main_area: 'PD1' },
-      { code: 'PD1 Mix', label: 'PD1 Mix', main_area: 'PD1' },
-      { code: 'ท้ายไลน์ 1', label: 'ท้ายไลน์ 1', main_area: 'PD1' }
+      { code: 'PD1 Mix', label: 'PD1 Mix', main_area: 'PD1' }
     ]
   },
   {
@@ -30,8 +29,7 @@ const DEFAULT_WORK_AREA_STRUCTURE = [
     label: 'PD2',
     groups: [
       { code: 'PD2 Pack', label: 'PD2 Pack', main_area: 'PD2' },
-      { code: 'PD2 Mix', label: 'PD2 Mix', main_area: 'PD2' },
-      { code: 'ท้ายไลน์ 2', label: 'ท้ายไลน์ 2', main_area: 'PD2' }
+      { code: 'PD2 Mix', label: 'PD2 Mix', main_area: 'PD2' }
     ]
   }
 ];
@@ -39,10 +37,8 @@ const DEFAULT_WORK_AREA_STRUCTURE = [
 const WORK_AREA_GROUP_SLUGS = {
   'PD1 Pack': 'pd1_pack',
   'PD1 Mix': 'pd1_mix',
-  'ท้ายไลน์ 1': 'tail_line_1',
   'PD2 Pack': 'pd2_pack',
-  'PD2 Mix': 'pd2_mix',
-  'ท้ายไลน์ 2': 'tail_line_2'
+  'PD2 Mix': 'pd2_mix'
 };
 
 function groupToSlug(groupCode) {
@@ -92,7 +88,7 @@ function inferResponsibleAreaLink(rawName) {
     return { main_area: 'PD1', sub_group: 'PD1 Mix' };
   }
   if (normalized.includes('ท้ายไลน์ 1') || normalized.includes('ท้ายไลน์1') || (normalized.includes('PD1') && normalized.includes('ท้ายไลน์'))) {
-    return { main_area: 'PD1', sub_group: 'ท้ายไลน์ 1' };
+    return { main_area: 'PD1', sub_group: 'PD1 Pack' };
   }
   if (normalized === 'PD2 PACK' || (normalized.includes('PD2') && normalized.includes('PACK'))) {
     return { main_area: 'PD2', sub_group: 'PD2 Pack' };
@@ -101,7 +97,7 @@ function inferResponsibleAreaLink(rawName) {
     return { main_area: 'PD2', sub_group: 'PD2 Mix' };
   }
   if (normalized.includes('ท้ายไลน์ 2') || normalized.includes('ท้ายไลน์2') || (normalized.includes('PD2') && normalized.includes('ท้ายไลน์'))) {
-    return { main_area: 'PD2', sub_group: 'ท้ายไลน์ 2' };
+    return { main_area: 'PD2', sub_group: 'PD2 Pack' };
   }
   if (normalized.includes('PD2')) {
     return { main_area: 'PD2', sub_group: 'PD2 Pack' };
@@ -1021,7 +1017,7 @@ const App = {
               required
               maxlength="100"
               oninput="App.handleNewRespAreaNameInput(this.value)"
-              placeholder="เช่น PD2 Pack, PD2 Mix, ท้ายไลน์ 1, ท้ายไลน์ 2"
+              placeholder="เช่น PD2 Pack, PD2 Mix"
               class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500"
             >
           </div>
@@ -1039,7 +1035,6 @@ const App = {
               <select id="modalNewRespAreaGroup" required class="w-full px-3 py-2 text-xs md:text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
                 <option value="PD1 Pack">PD1 Pack</option>
                 <option value="PD1 Mix">PD1 Mix</option>
-                <option value="ท้ายไลน์ 1">ท้ายไลน์ 1</option>
               </select>
             </div>
           </div>
@@ -1287,7 +1282,7 @@ const App = {
       mobileBottomNav.classList.toggle('hidden', !isAuthenticated);
     }
 
-    document.querySelectorAll('[data-nav="areas"], [data-nav="approvals"], [data-nav="accounts"]').forEach(btn => {
+    document.querySelectorAll('[data-nav="areas"], [data-nav="accounts"]').forEach(btn => {
       if (isAuthenticated && admin) {
         btn.classList.remove('hidden');
         if (btn.closest('.mobile-bottom-nav')) btn.classList.add('flex');
@@ -1300,8 +1295,8 @@ const App = {
     const mobileGrid = document.getElementById('mobileBottomNavGrid');
     if (mobileGrid) {
       mobileGrid.classList.toggle('grid-cols-6', isAuthenticated && admin);
-      mobileGrid.classList.toggle('grid-cols-3', isAuthenticated && !admin);
-      mobileGrid.classList.remove('grid-cols-5', 'grid-cols-4');
+      mobileGrid.classList.toggle('grid-cols-4', isAuthenticated && !admin);
+      mobileGrid.classList.remove('grid-cols-5', 'grid-cols-3');
     }
 
     if (!userDisplay || !this.currentUser) return;
@@ -1334,7 +1329,7 @@ const App = {
       return;
     }
 
-    if ((tab === 'areas' || tab === 'approvals' || tab === 'accounts') && !this.isAdmin()) {
+    if ((tab === 'areas' || tab === 'accounts') && !this.isAdmin()) {
       this.showToast('ส่วนนี้เข้าถึงได้เฉพาะ Admin (หัวหน้างาน, เจ้าของพื้นที่, เจ้าหน้าที่ความปลอดภัย SHE) เท่านั้น', 'info');
       tab = 'dashboard';
     }
@@ -1426,7 +1421,7 @@ const App = {
               </span>
             </div>
             <p class="text-xs text-slate-500 mt-1">
-              แบ่งโครงสร้างเป็น 2 หัวข้อใหญ่ (<strong>PD1</strong>, <strong>PD2</strong>) ย่อยเป็น <strong>PD1 Pack</strong>, <strong>PD1 Mix</strong>, <strong>ท้ายไลน์ 1</strong> และ <strong>PD2 Pack</strong>, <strong>PD2 Mix</strong>, <strong>ท้ายไลน์ 2</strong> พร้อมเพิ่มหรือลบพื้นที่ย่อยได้เอง
+              แบ่งโครงสร้างเป็น 2 หัวข้อใหญ่ (<strong>PD1</strong>, <strong>PD2</strong>) ย่อยเป็น <strong>PD1 Pack</strong>, <strong>PD1 Mix</strong> และ <strong>PD2 Pack</strong>, <strong>PD2 Mix</strong> พร้อมพื้นที่ย่อย (รวมถึงท้ายไลน์ 1 / ท้ายไลน์ 2 ในกลุ่ม Pack) ที่สามารถเพิ่มหรือลบได้เอง
             </p>
           </div>
 
@@ -1483,14 +1478,13 @@ const App = {
                   </div>
                 </div>
 
-                <!-- Sub-groups Grid (Pack / Mix / ท้ายไลน์) -->
-                <div class="p-4 md:p-5 grid grid-cols-1 lg:grid-cols-3 gap-4 bg-slate-50/40">
+                <!-- Sub-groups Grid (Pack / Mix) -->
+                <div class="p-4 md:p-5 grid grid-cols-1 lg:grid-cols-2 gap-4 bg-slate-50/40">
                   ${main.groups.map(group => {
                     const subAreas = group.sub_areas || [];
                     const slug = groupToSlug(group.code);
                     const isPack = group.code.toLowerCase().includes('pack');
-                    const isTail = group.code.includes('ท้ายไลน์');
-                    const groupIcon = isPack ? '📦' : isTail ? '🔚' : '⚙️';
+                    const groupIcon = isPack ? '📦' : '⚙️';
                     const groupActiveCount = activeReqs.filter(r => r.work_area_group === group.code).length;
 
                     return `
@@ -1885,7 +1879,7 @@ const App = {
                     </button>
                   </div>
 
-                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     ${main.groups.map(group => {
                       const subs = group.sub_areas || [];
                       const groupActive = activeReqs.filter(r => r.work_area_group === group.code).length;
@@ -2557,12 +2551,10 @@ const App = {
               <optgroup label="PD1">
                 <option value="PD1 Pack" ${currentSelectedGroup === 'PD1 Pack' ? 'selected' : ''}>PD1 Pack</option>
                 <option value="PD1 Mix" ${currentSelectedGroup === 'PD1 Mix' ? 'selected' : ''}>PD1 Mix</option>
-                <option value="ท้ายไลน์ 1" ${currentSelectedGroup === 'ท้ายไลน์ 1' ? 'selected' : ''}>ท้ายไลน์ 1</option>
               </optgroup>
               <optgroup label="PD2">
                 <option value="PD2 Pack" ${currentSelectedGroup === 'PD2 Pack' ? 'selected' : ''}>PD2 Pack</option>
                 <option value="PD2 Mix" ${currentSelectedGroup === 'PD2 Mix' ? 'selected' : ''}>PD2 Mix</option>
-                <option value="ท้ายไลน์ 2" ${currentSelectedGroup === 'ท้ายไลน์ 2' ? 'selected' : ''}>ท้ายไลน์ 2</option>
               </optgroup>
             </select>
           </div>
@@ -2924,7 +2916,7 @@ const App = {
         this.clearSelectedPhoto();
         this.showToast(res.message || 'บันทึกข้อมูลการยืม LOTOTO ลงระบบเรียบร้อยแล้ว!', 'success');
         await this.refreshData();
-        this.navigateTo(this.isAdmin() ? 'approvals' : 'dashboard');
+        this.navigateTo('approvals');
       } else {
         this.showToast(res.message || 'เกิดข้อผิดพลาดในการบันทึกข้อมูล', 'info');
       }
@@ -3097,21 +3089,7 @@ const App = {
   },
 
   renderApprovalsPage(container) {
-    if (!this.isAdmin()) {
-      container.innerHTML = `
-        <div class="max-w-lg mx-auto bg-white rounded-2xl p-8 border border-rose-200 shadow-sm text-center space-y-4">
-          <div class="text-4xl">🔒</div>
-          <h2 class="text-lg font-bold text-slate-800">จำกัดสิทธิ์เฉพาะ Admin เท่านั้น</h2>
-          <p class="text-xs text-slate-600 leading-relaxed">
-            หน้ารายการการเบิก–คืนกุญแจ LOTOTO เปิดให้เข้าถึงเฉพาะ <strong>Admin</strong> ได้แก่ <strong>หัวหน้างาน</strong>, <strong>เจ้าของพื้นที่</strong> และ <strong>เจ้าหน้าที่ความปลอดภัยในการทำงาน (SHE)</strong> เท่านั้น
-          </p>
-          <button onclick="App.navigateTo('dashboard')" class="px-5 py-2.5 text-xs font-bold bg-slate-900 text-white rounded-xl hover:bg-slate-800 transition">
-            &larr; กลับไปหน้าภาพรวม
-          </button>
-        </div>
-      `;
-      return;
-    }
+    const admin = this.isAdmin();
 
     let filteredRequests = this.requests;
     if (this.activeFilter !== 'ALL') {
@@ -3162,6 +3140,13 @@ const App = {
             </button>
           </div>
         </div>
+
+        ${!admin ? `
+          <div class="bg-blue-50 border border-blue-200 text-blue-800 rounded-xl px-4 py-3 text-xs flex items-center gap-2">
+            <span>ℹ️</span>
+            <span>คุณกำลังดูรายการการเบิก–คืนกุญแจในสิทธิ์ผู้ปฏิบัติงาน (<strong>OPERATOR</strong>) — เฉพาะ <strong>Admin</strong> เท่านั้นที่สามารถอนุมัติหรือตรวจรับคืนกุญแจได้</span>
+          </div>
+        ` : ''}
 
         <!-- Key Borrow & Return Summary KPI Bar -->
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -3225,11 +3210,9 @@ const App = {
               <option value="PD1" ${this.activeApprovalAreaFilter === 'PD1' ? 'selected' : ''}>PD1 (ทั้งหมด)</option>
               <option value="PD1 Pack" ${this.activeApprovalAreaFilter === 'PD1 Pack' ? 'selected' : ''}>PD1 › PD1 Pack</option>
               <option value="PD1 Mix" ${this.activeApprovalAreaFilter === 'PD1 Mix' ? 'selected' : ''}>PD1 › PD1 Mix</option>
-              <option value="ท้ายไลน์ 1" ${this.activeApprovalAreaFilter === 'ท้ายไลน์ 1' ? 'selected' : ''}>PD1 › ท้ายไลน์ 1</option>
               <option value="PD2" ${this.activeApprovalAreaFilter === 'PD2' ? 'selected' : ''}>PD2 (ทั้งหมด)</option>
               <option value="PD2 Pack" ${this.activeApprovalAreaFilter === 'PD2 Pack' ? 'selected' : ''}>PD2 › PD2 Pack</option>
               <option value="PD2 Mix" ${this.activeApprovalAreaFilter === 'PD2 Mix' ? 'selected' : ''}>PD2 › PD2 Mix</option>
-              <option value="ท้ายไลน์ 2" ${this.activeApprovalAreaFilter === 'ท้ายไลน์ 2' ? 'selected' : ''}>PD2 › ท้ายไลน์ 2</option>
             </select>
           </div>
         </div>
@@ -3309,14 +3292,14 @@ const App = {
                         </td>
                         <td class="py-3 px-3 text-right">
                           <div class="flex items-center justify-end gap-1.5 flex-wrap">
-                            ${req.approval_status === 'PENDING' ? `
+                            ${admin && req.approval_status === 'PENDING' ? `
                               <button type="button" onclick="App.openApprovalActionModal('${escapeHtml(req.id)}', 'APPROVE')" class="px-2.5 py-1 text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition">
                                 ✓ อนุมัติเบิก
                               </button>
                               <button type="button" onclick="App.openApprovalActionModal('${escapeHtml(req.id)}', 'REJECT')" class="px-2 py-1 text-[11px] font-semibold bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg transition">
                                 ✕
                               </button>
-                            ` : req.approval_status === 'APPROVED' ? `
+                            ` : admin && req.approval_status === 'APPROVED' ? `
                               <button type="button" onclick="App.openApprovalActionModal('${escapeHtml(req.id)}', 'RETURN')" class="px-2.5 py-1 text-[11px] font-bold bg-sky-600 hover:bg-sky-500 text-white rounded-lg transition">
                                 🔄 รับคืนกุญแจ
                               </button>
@@ -3463,7 +3446,7 @@ const App = {
                             </div>
                           </div>
 
-                          ${req.approval_status === 'PENDING' ? `
+                          ${req.approval_status === 'PENDING' ? (admin ? `
                             <div class="flex items-center gap-1.5 shrink-0">
                               <span id="cardChkProg_BORROW_${safeId}" class="${borrowProg.isComplete ? 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200' : 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200'}">
                                 ${borrowProg.isComplete ? `✓ ตรวจครบ ${borrowProg.checkedCount}/${borrowProg.totalCount}` : `ตรวจแล้ว ${borrowProg.checkedCount}/${borrowProg.totalCount}`}
@@ -3472,14 +3455,16 @@ const App = {
                                 ${borrowProg.isComplete ? 'ล้างทั้งหมด' : '✓ ติ๊กผ่านทั้งหมด'}
                               </button>
                             </div>
-                          ` : req.approval_status === 'REJECTED' ? `
+                          ` : `
+                            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 shrink-0">⏳ รอ Admin อนุมัติ</span>
+                          `) : req.approval_status === 'REJECTED' ? `
                             <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 shrink-0">✕ ไม่อนุมัติ</span>
                           ` : `
                             <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">✓ อนุมัติเบิกกุญแจแล้ว</span>
                           `}
                         </div>
 
-                        ${req.approval_status === 'PENDING' ? `
+                        ${req.approval_status === 'PENDING' ? (admin ? `
                           <div class="space-y-1.5">
                             ${BORROW_KEY_CHECKLIST.map((item, idx) => {
                               const checked = Boolean(borrowDraft[item.id]);
@@ -3497,7 +3482,16 @@ const App = {
                               `;
                             }).join('')}
                           </div>
-                        ` : req.approval_status === 'REJECTED' ? `
+                        ` : `
+                          <div class="space-y-1.5">
+                            ${BORROW_KEY_CHECKLIST.map((item, idx) => `
+                              <div class="flex items-start gap-2 p-2 rounded-xl border border-dashed border-amber-200 bg-white/80 text-xs text-slate-600">
+                                <span class="w-4 h-4 rounded border border-amber-300 shrink-0 mt-0.5"></span>
+                                <span class="leading-snug">${idx + 1}. ${escapeHtml(item.label)}</span>
+                              </div>
+                            `).join('')}
+                          </div>
+                        `) : req.approval_status === 'REJECTED' ? `
                           ${Array.isArray(req.borrow_checklist) && req.borrow_checklist.length > 0
                             ? this.renderCompletedChecklistRows(req.borrow_checklist, BORROW_KEY_CHECKLIST)
                             : `<div class="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3">คำขอนี้ถูกปฏิเสธและคืนอุปกรณ์กลับสถานะพร้อมใช้งานแล้ว</div>`
@@ -3548,7 +3542,7 @@ const App = {
                           </div>
                         ` : ''}
 
-                        ${req.approval_status === 'PENDING' ? `
+                        ${admin && req.approval_status === 'PENDING' ? `
                           <div class="flex items-center gap-2 pt-1">
                             <button type="button" onclick="App.openApprovalActionModal('${escapeHtml(req.id)}', 'APPROVE')" class="flex-1 px-3.5 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl shadow transition flex items-center justify-center gap-1.5">
                               <span>✓ ยืนยันเช็คลิสต์และอนุมัติเบิกกุญแจ</span>
@@ -3574,7 +3568,7 @@ const App = {
                             </div>
                           </div>
 
-                          ${req.approval_status === 'APPROVED' ? `
+                          ${req.approval_status === 'APPROVED' ? (admin ? `
                             <div class="flex items-center gap-1.5 shrink-0">
                               <span id="cardChkProg_RETURN_${safeId}" class="${returnProg.isComplete ? 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200' : 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200'}">
                                 ${returnProg.isComplete ? `✓ ตรวจครบ ${returnProg.checkedCount}/${returnProg.totalCount}` : `ตรวจแล้ว ${returnProg.checkedCount}/${returnProg.totalCount}`}
@@ -3583,7 +3577,9 @@ const App = {
                                 ${returnProg.isComplete ? 'ล้างทั้งหมด' : '✓ ติ๊กผ่านทั้งหมด'}
                               </button>
                             </div>
-                          ` : req.approval_status === 'RETURNED' ? `
+                          ` : `
+                            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 shrink-0">🔐 กำลังใช้งาน / รอคืน</span>
+                          `) : req.approval_status === 'RETURNED' ? `
                             <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 border border-sky-200 shrink-0">✓ รับคืนกุญแจแล้ว</span>
                           ` : req.approval_status === 'REJECTED' ? `
                             <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 shrink-0">ไม่ได้เบิกจ่าย</span>
@@ -3592,7 +3588,7 @@ const App = {
                           `}
                         </div>
 
-                        ${req.approval_status === 'APPROVED' ? `
+                        ${req.approval_status === 'APPROVED' ? (admin ? `
                           <div class="space-y-1.5">
                             ${RETURN_KEY_CHECKLIST.map((item, idx) => {
                               const checked = Boolean(returnDraft[item.id]);
@@ -3610,7 +3606,16 @@ const App = {
                               `;
                             }).join('')}
                           </div>
-                        ` : req.approval_status === 'RETURNED' ? `
+                        ` : `
+                          <div class="space-y-1.5">
+                            ${RETURN_KEY_CHECKLIST.map((item, idx) => `
+                              <div class="flex items-start gap-2 p-2 rounded-xl border border-dashed border-sky-200 bg-white/80 text-xs text-slate-600">
+                                <span class="w-4 h-4 rounded border border-sky-300 shrink-0 mt-0.5"></span>
+                                <span class="leading-snug">${idx + 1}. ${escapeHtml(item.label)}</span>
+                              </div>
+                            `).join('')}
+                          </div>
+                        `) : req.approval_status === 'RETURNED' ? `
                           ${this.renderCompletedChecklistRows(req.return_checklist, RETURN_KEY_CHECKLIST, 'ตรวจรับคืนกุญแจเรียบร้อยแล้ว')}
                         ` : `
                           <div class="space-y-1.5 opacity-60 select-none">
@@ -3646,7 +3651,7 @@ const App = {
                               </div>
                             </button>
                           ` : ''}
-                        ` : req.approval_status === 'APPROVED' ? `
+                        ` : req.approval_status === 'APPROVED' ? (admin ? `
                           <!-- Inline Return Equipment Photo Attachment -->
                           <div class="p-2.5 rounded-xl border border-sky-200 bg-white space-y-2">
                             <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -3679,6 +3684,14 @@ const App = {
                             <span id="cardChkBtnCount_RETURN_${safeId}" class="font-mono text-[11px] opacity-90">(${returnProg.checkedCount}/${returnProg.totalCount})</span>
                           </button>
                         ` : `
+                          <div class="text-[11px] text-slate-600 flex items-center justify-between gap-2 flex-wrap">
+                            <span>🔑 ยืมตั้งแต่: <strong>${new Date(req.start_time).toLocaleString('th-TH')}</strong></span>
+                            <span class="font-bold text-amber-700">⏱️ ยืมไปแล้ว ${escapeHtml(formatBorrowReturnDurationTh(req.start_time))}</span>
+                          </div>
+                          <div class="text-[11px] text-sky-700 bg-sky-50 border border-sky-200 rounded-xl px-3 py-2 text-center font-medium">
+                            รอ Admin ตรวจเช็คลิสต์และรับคืนกุญแจเมื่อปฏิบัติงานเสร็จ
+                          </div>
+                        `) : `
                           <div class="text-[11px] text-slate-400 text-center py-1">
                             ${req.approval_status === 'PENDING' ? 'เช็คลิสต์การคืนกุญแจจะเปิดให้ตรวจเช็คหลังอนุมัติเบิกกุญแจแล้ว' : 'ไม่มีรายการรับคืนสำหรับคำขอที่ปฏิเสธ'}
                           </div>

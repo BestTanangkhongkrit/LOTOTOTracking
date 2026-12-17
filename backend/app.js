@@ -21,8 +21,7 @@ const WORK_AREA_HIERARCHY = [
     label: 'PD1',
     groups: [
       { code: 'PD1 Pack', label: 'PD1 Pack', main_area: 'PD1' },
-      { code: 'PD1 Mix', label: 'PD1 Mix', main_area: 'PD1' },
-      { code: 'ท้ายไลน์ 1', label: 'ท้ายไลน์ 1', main_area: 'PD1' }
+      { code: 'PD1 Mix', label: 'PD1 Mix', main_area: 'PD1' }
     ]
   },
   {
@@ -30,8 +29,7 @@ const WORK_AREA_HIERARCHY = [
     label: 'PD2',
     groups: [
       { code: 'PD2 Pack', label: 'PD2 Pack', main_area: 'PD2' },
-      { code: 'PD2 Mix', label: 'PD2 Mix', main_area: 'PD2' },
-      { code: 'ท้ายไลน์ 2', label: 'ท้ายไลน์ 2', main_area: 'PD2' }
+      { code: 'PD2 Mix', label: 'PD2 Mix', main_area: 'PD2' }
     ]
   }
 ];
@@ -39,10 +37,8 @@ const WORK_AREA_HIERARCHY = [
 const WORK_AREA_GROUP_MAP = new Map([
   ['PD1 Pack', 'PD1'],
   ['PD1 Mix', 'PD1'],
-  ['ท้ายไลน์ 1', 'PD1'],
   ['PD2 Pack', 'PD2'],
-  ['PD2 Mix', 'PD2'],
-  ['ท้ายไลน์ 2', 'PD2']
+  ['PD2 Mix', 'PD2']
 ]);
 
 const ALLOWED_MAIN_AREAS = new Set(['PD1', 'PD2']);
@@ -50,10 +46,8 @@ const ALLOWED_MAIN_AREAS = new Set(['PD1', 'PD2']);
 const WORK_AREA_GROUP_ORDER = new Map([
   ['PD1 Pack', 0],
   ['PD1 Mix', 1],
-  ['ท้ายไลน์ 1', 2],
-  ['PD2 Pack', 3],
-  ['PD2 Mix', 4],
-  ['ท้ายไลน์ 2', 5]
+  ['PD2 Pack', 2],
+  ['PD2 Mix', 3]
 ]);
 
 function getWorkAreaSubRank(area) {
@@ -132,7 +126,7 @@ function inferWorkAreaLinkFromName(rawName) {
     return { main_area: 'PD1', sub_group: 'PD1 Mix' };
   }
   if (normalized.includes('ท้ายไลน์ 1') || normalized.includes('ท้ายไลน์1') || (normalized.includes('PD1') && normalized.includes('ท้ายไลน์'))) {
-    return { main_area: 'PD1', sub_group: 'ท้ายไลน์ 1' };
+    return { main_area: 'PD1', sub_group: 'PD1 Pack' };
   }
   if (normalized === 'PD2 PACK' || (normalized.includes('PD2') && normalized.includes('PACK'))) {
     return { main_area: 'PD2', sub_group: 'PD2 Pack' };
@@ -141,7 +135,7 @@ function inferWorkAreaLinkFromName(rawName) {
     return { main_area: 'PD2', sub_group: 'PD2 Mix' };
   }
   if (normalized.includes('ท้ายไลน์ 2') || normalized.includes('ท้ายไลน์2') || (normalized.includes('PD2') && normalized.includes('ท้ายไลน์'))) {
-    return { main_area: 'PD2', sub_group: 'ท้ายไลน์ 2' };
+    return { main_area: 'PD2', sub_group: 'PD2 Pack' };
   }
   if (normalized.includes('PD2')) {
     return { main_area: 'PD2', sub_group: 'PD2 Pack' };
@@ -797,7 +791,7 @@ function createApp({ config, db, storage }) {
       if (!WORK_AREA_GROUP_MAP.has(subGroup)) {
         return res.status(400).json({
           success: false,
-          message: 'กรุณาเลือกกลุ่มงานให้ถูกต้อง (PD1 Pack, PD1 Mix, ท้ายไลน์ 1, PD2 Pack, PD2 Mix หรือ ท้ายไลน์ 2)'
+          message: 'กรุณาเลือกกลุ่มงานให้ถูกต้อง (PD1 Pack, PD1 Mix, PD2 Pack หรือ PD2 Mix)'
         });
       }
 
@@ -1076,7 +1070,7 @@ function createApp({ config, db, storage }) {
         if (!WORK_AREA_GROUP_MAP.has(requestedGroup)) {
           return res.status(400).json({
             success: false,
-            message: 'กรุณาเลือกกลุ่มงานให้ถูกต้อง (PD1 Pack, PD1 Mix, ท้ายไลน์ 1, PD2 Pack, PD2 Mix หรือ ท้ายไลน์ 2)'
+            message: 'กรุณาเลือกกลุ่มงานให้ถูกต้อง (PD1 Pack, PD1 Mix, PD2 Pack หรือ PD2 Mix)'
           });
         }
         resolvedGroup = requestedGroup;
@@ -1278,7 +1272,7 @@ function createApp({ config, db, storage }) {
         if (!WORK_AREA_GROUP_MAP.has(reqWorkAreaGroup)) {
           return res.status(400).json({
             success: false,
-            message: 'กลุ่มพื้นที่การทำงานไม่ถูกต้อง (PD1 Pack, PD1 Mix, ท้ายไลน์ 1, PD2 Pack, PD2 Mix, ท้ายไลน์ 2)'
+            message: 'กลุ่มพื้นที่การทำงานไม่ถูกต้อง (PD1 Pack, PD1 Mix, PD2 Pack หรือ PD2 Mix)'
           });
         }
         workAreaMain = WORK_AREA_GROUP_MAP.get(reqWorkAreaGroup);

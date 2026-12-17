@@ -349,3 +349,65 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_ResponsibleAreas_Name'
 BEGIN
     EXEC(N'CREATE UNIQUE INDEX UX_ResponsibleAreas_Name ON dbo.ResponsibleAreas(name)');
 END;
+
+-- ------------------------------------------------------------------------------
+-- One-time Data Migration: Move 'ท้ายไลน์ 1' and 'ท้ายไลน์ 2' into Pack sub-areas
+-- ------------------------------------------------------------------------------
+IF OBJECT_ID('dbo.SchemaMigrations', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.SchemaMigrations (
+        migration_key NVARCHAR(100) PRIMARY KEY,
+        applied_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+END;
+
+EXEC(N'
+IF NOT EXISTS (SELECT 1 FROM dbo.SchemaMigrations WHERE migration_key = N''20261217_move_tail_line_to_pack_subareas'')
+BEGIN
+    UPDATE w
+    SET w.main_area = N''PD1'', w.sub_group = N''PD1 Pack'', w.updated_at = SYSUTCDATETIME()
+    FROM dbo.WorkAreas w
+    WHERE w.sub_group = N''ท้ายไลน์ 1''
+      AND NOT EXISTS (
+          SELECT 1 FROM dbo.WorkAreas existing
+          WHERE existing.sub_group = N''PD1 Pack'' AND existing.name = w.name
+      );
+
+    UPDATE w
+    SET w.main_area = N''PD2'', w.sub_group = N''PD2 Pack'', w.updated_at = SYSUTCDATETIME()
+    FROM dbo.WorkAreas w
+    WHERE w.sub_group = N''ท้ายไลน์ 2''
+      AND NOT EXISTS (
+          SELECT 1 FROM dbo.WorkAreas existing
+          WHERE existing.sub_group = N''PD2 Pack'' AND existing.name = w.name
+      );
+
+    DELETE FROM dbo.WorkAreas WHERE sub_group IN (N''ท้ายไลน์ 1'', N''ท้ายไลน์ 2'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.WorkAreas WHERE sub_group = N''PD1 Pack'' AND name = N''ท้ายไลน์ 1'')
+    BEGIN
+        INSERT INTO dbo.WorkAreas (id, main_area, sub_group, name, description, created_by_name)
+        VALUES (N''WA-DEFAULT-TL1'', N''PD1'', N''PD1 Pack'', N''ท้ายไลน์ 1'', N''พื้นที่ย่อยท้ายไลน์ 1 ในกลุ่มงาน PD1 Pack'', N''System'');
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.WorkAreas WHERE sub_group = N''PD2 Pack'' AND name = N''ท้ายไลน์ 2'')
+    BEGIN
+        INSERT INTO dbo.WorkAreas (id, main_area, sub_group, name, description, created_by_name)
+        VALUES (N''WA-DEFAULT-TL2'', N''PD2'', N''PD2 Pack'', N''ท้ายไลน์ 2'', N''พื้นที่ย่อยท้ายไลน์ 2 ในกลุ่มงาน PD2 Pack'', N''System'');
+    END;
+
+    IF OBJECT_ID(''dbo.ResponsibleAreas'', ''U'') IS NOT NULL
+    BEGIN
+        UPDATE dbo.ResponsibleAreas
+        SET main_area = N''PD1'', sub_group = N''PD1 Pack'', updated_at = SYSUTCDATETIME()
+        WHERE sub_group = N''ท้ายไลน์ 1'';
+
+        UPDATE dbo.ResponsibleAreas
+        SET main_area = N''PD2'', sub_group = N''PD2 Pack'', updated_at = SYSUTCDATETIME()
+        WHERE sub_group = N''ท้ายไลน์ 2'';
+    END;
+
+    INSERT INTO dbo.SchemaMigrations (migration_key)
+    VALUES (N''20261217_move_tail_line_to_pack_subareas'');
+END;
+');
