@@ -357,7 +357,7 @@ function createApp({ config, db, storage }) {
       const password = String(req.body.password || '');
       const name = sanitizeText(req.body.name, 100);
       const position = sanitizeText(req.body.position, 100);
-      const responsible_area = sanitizeText(req.body.responsible_area, 100);
+      const responsible_area = sanitizeText(req.body.responsible_area, 100) || '-';
       const email = sanitizeText(req.body.email, 100) || null;
       const phone = sanitizeText(req.body.phone, 20) || null;
 
@@ -373,10 +373,10 @@ function createApp({ config, db, storage }) {
           message: 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร'
         });
       }
-      if (!name || !position || !responsible_area) {
+      if (!name || !position) {
         return res.status(400).json({
           success: false,
-          message: 'กรุณากรอกชื่อ ตำแหน่ง และพื้นที่รับผิดชอบให้ครบถ้วน'
+          message: 'กรุณากรอกชื่อและตำแหน่งให้ครบถ้วน'
         });
       }
 
@@ -468,7 +468,7 @@ function createApp({ config, db, storage }) {
       const password = String(req.body.password || '');
       const name = sanitizeText(req.body.name, 100);
       const position = sanitizeText(req.body.position, 100);
-      const responsible_area = sanitizeText(req.body.responsible_area, 100);
+      const responsible_area = sanitizeText(req.body.responsible_area, 100) || '-';
       const email = sanitizeText(req.body.email, 100) || null;
       const phone = sanitizeText(req.body.phone, 20) || null;
 
@@ -484,10 +484,10 @@ function createApp({ config, db, storage }) {
           message: 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร'
         });
       }
-      if (!name || !position || !responsible_area) {
+      if (!name || !position) {
         return res.status(400).json({
           success: false,
-          message: 'กรุณากรอกข้อมูล ชื่อ ตำแหน่ง และพื้นที่รับผิดชอบให้ครบถ้วน'
+          message: 'กรุณากรอกข้อมูลชื่อและตำแหน่งให้ครบถ้วน'
         });
       }
 
@@ -555,17 +555,17 @@ function createApp({ config, db, storage }) {
     const id = req.params.id || sanitizeText(req.body.id, 50);
     const name = sanitizeText(req.body.name, 100);
     const position = sanitizeText(req.body.position, 100);
-    const responsible_area = sanitizeText(req.body.responsible_area, 100);
+    const responsible_area = sanitizeText(req.body.responsible_area, 100) || '-';
     const role = sanitizeText(req.body.role, 20).toUpperCase() || 'OPERATOR';
     const phone = sanitizeText(req.body.phone, 20) || null;
     const email = sanitizeText(req.body.email, 100) || null;
     const status = sanitizeText(req.body.status, 20).toUpperCase() || 'ACTIVE';
     const password = req.body.password !== undefined ? String(req.body.password) : '';
 
-    if (!name || !position || !responsible_area) {
+    if (!name || !position) {
       return res.status(400).json({
         success: false,
-        message: 'กรุณากรอกชื่อ ตำแหน่ง และพื้นที่รับผิดชอบให้ครบถ้วน'
+        message: 'กรุณากรอกชื่อและตำแหน่งให้ครบถ้วน'
       });
     }
     if (!ALLOWED_ROLES.has(role)) {
@@ -1205,7 +1205,7 @@ function createApp({ config, db, storage }) {
 
       const requesterName = sanitizeText(body.name, 100) || req.user.name;
       const requesterPosition = sanitizeText(body.position, 100) || req.user.position;
-      const requesterArea = sanitizeText(body.responsible_area, 100) || req.user.responsible_area;
+      const requesterArea = sanitizeText(body.responsible_area, 100) || req.user.responsible_area || '-';
 
       const historyEntries = [
         {

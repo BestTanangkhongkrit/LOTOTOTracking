@@ -960,7 +960,7 @@ const App = {
     userDisplay.innerHTML = `
       <div class="text-right">
         <div class="font-semibold text-white text-sm leading-tight">${escapeHtml(this.currentUser.name)} ${rolePill}</div>
-        <div class="text-xs text-slate-400">${escapeHtml(this.currentUser.position)} • ${escapeHtml(this.currentUser.responsible_area)}</div>
+        <div class="text-xs text-slate-400">${escapeHtml(this.currentUser.position)}</div>
       </div>
     `;
   },
@@ -1698,7 +1698,6 @@ const App = {
                               🏭 ${escapeHtml(req.work_area_label)}
                             </div>
                           ` : ''}
-                          <div class="text-[11px] text-slate-500">${escapeHtml(req.responsible_area)}</div>
                         </td>
                         <td class="py-3 px-3">
                           <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">
@@ -1785,7 +1784,7 @@ const App = {
               ` : ''}
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อ - นามสกุล <span class="text-red-500">*</span></label>
                 <input type="text" id="reqName" required value="${escapeHtml(this.currentUser.name)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-50">
@@ -1796,12 +1795,6 @@ const App = {
                 <select id="reqPosition" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
                   ${this.buildPositionOptionsHtml(this.currentUser.position, '-- เลือกตำแหน่งงาน --', true)}
                 </select>
-              </div>
-
-              <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่รับผิดชอบ <span class="text-red-500">*</span></label>
-                <input type="text" id="reqArea" list="reqWorkAreaSuggestions" required value="${escapeHtml(this.currentUser.responsible_area)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-50">
-                ${this.renderWorkAreaDatalistHtml('reqWorkAreaSuggestions')}
               </div>
             </div>
           </div>
@@ -2537,7 +2530,6 @@ const App = {
     try {
       const name = document.getElementById('reqName').value;
       const position = document.getElementById('reqPosition').value;
-      const area = document.getElementById('reqArea').value;
       const code = document.getElementById('reqLototoCode').value;
       const tag = document.getElementById('reqMachineTag').value;
       const desc = document.getElementById('reqWorkDesc').value;
@@ -2554,7 +2546,6 @@ const App = {
       const payload = {
         name,
         position,
-        responsible_area: area,
         lototo_code: code,
         equipment_name: eqName,
         target_machine_tag: tag,
@@ -3097,14 +3088,11 @@ const App = {
                       </div>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-                      <div>📍 พื้นที่รับผิดชอบ: <span>${escapeHtml(req.responsible_area)}</span></div>
-                      ${energies.length > 0 ? `
-                        <div class="flex items-center gap-1 flex-wrap">
-                          ${energies.map(e => `<span class="bg-white border border-slate-200 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-medium">⚡ ${escapeHtml(e)}</span>`).join('')}
-                        </div>
-                      ` : ''}
-                    </div>
+                    ${energies.length > 0 ? `
+                      <div class="flex flex-wrap items-center gap-1 text-xs text-slate-600">
+                        ${energies.map(e => `<span class="bg-white border border-slate-200 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-medium">⚡ ${escapeHtml(e)}</span>`).join('')}
+                      </div>
+                    ` : ''}
                   </div>
 
                   <!-- 2-Column Key Borrow & Return Checklist Body -->
@@ -3386,7 +3374,7 @@ const App = {
           <div>
             <h1 class="text-lg md:text-xl font-bold text-slate-800">จัดการข้อมูลผู้ใช้งานและสิทธิ์ความปลอดภัย</h1>
             <p class="text-xs text-slate-500 mt-1">
-              จัดเก็บข้อมูล ชื่อ, ตำแหน่ง, พื้นที่รับผิดชอบ และกำหนดสิทธิ์การใช้งานระบบ LOTOTO
+              จัดเก็บข้อมูล ชื่อ, ตำแหน่ง และกำหนดสิทธิ์การใช้งานระบบ LOTOTO
             </p>
           </div>
 
@@ -3431,7 +3419,6 @@ const App = {
                 <tr>
                   <th class="py-3 px-4">ชื่อ - นามสกุล</th>
                   <th class="py-3 px-4">ตำแหน่ง (Position)</th>
-                  <th class="py-3 px-4">พื้นที่รับผิดชอบ (Area)</th>
                   <th class="py-3 px-4">สิทธิ์การใช้งาน (Role)</th>
                   <th class="py-3 px-4">เบอร์โทร / อีเมล</th>
                   <th class="py-3 px-4">สถานะ</th>
@@ -3458,7 +3445,6 @@ const App = {
                         <div class="text-[11px] text-slate-400 font-mono">@${escapeHtml(u.username)}</div>
                       </td>
                       <td class="py-3 px-4 font-medium text-slate-700">${escapeHtml(u.position)}</td>
-                      <td class="py-3 px-4 text-slate-600">${escapeHtml(u.responsible_area)}</td>
                       <td class="py-3 px-4">
                         <span class="inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full border ${roleBadge}">
                           ${roleText}
@@ -3556,10 +3542,6 @@ const App = {
               <input type="text" id="setupPosition" list="setupPositionSuggestions" required placeholder="เช่น ช่างซ่อมบำรุง, ผู้จัดการฝ่ายความปลอดภัย (SHE)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
               ${this.renderPositionDatalistHtml('setupPositionSuggestions')}
             </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่รับผิดชอบ (Area) <span class="text-red-500">*</span></label>
-              <input type="text" id="setupArea" required placeholder="เช่น โรงงานทั้งหมด" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
-            </div>
             <button type="submit" class="w-full py-2.5 font-bold text-sm bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl shadow-md transition mt-2">
               สร้างบัญชี Admin และเข้าสู่ระบบ
             </button>
@@ -3634,13 +3616,8 @@ const App = {
                     ${this.buildPositionOptionsHtml('', '-- เลือกตำแหน่ง --', false)}
                   </select>
                 ` : `
-                  <input type="text" id="regPosition" required placeholder="เช่น ช่างซ่อมบำรุง, พนักงานควบคุมเครื่องจักร" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                  <input type="text" id="regPosition" required placeholder="เช่น ช่างซ่อมบำรุง, พนักงานคุมเครื่อง" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
                 `}
-              </div>
-
-              <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่รับผิดชอบ (Responsible Area) <span class="text-red-500">*</span></label>
-                <input type="text" id="regArea" required placeholder="เช่น แผนก Boiler & Utility, สายการผลิต 2" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
               </div>
 
               <p class="text-[11px] text-slate-400">บัญชีที่ลงทะเบียนใหม่จะได้รับสิทธิ์ผู้ปฏิบัติงาน (OPERATOR) หากต้องการสิทธิ์ Admin กรุณาติดต่อผู้ดูแลระบบ</p>
@@ -3681,8 +3658,7 @@ const App = {
       name: document.getElementById('setupName').value,
       username: document.getElementById('setupUsername').value,
       password: document.getElementById('setupPassword').value,
-      position: document.getElementById('setupPosition').value,
-      responsible_area: document.getElementById('setupArea').value
+      position: document.getElementById('setupPosition').value
     });
 
     if (res.success) {
@@ -3730,8 +3706,7 @@ const App = {
         name: document.getElementById('regName').value,
         username: document.getElementById('regUsername').value,
         password: document.getElementById('regPassword').value,
-        position: document.getElementById('regPosition').value,
-        responsible_area: document.getElementById('regArea').value
+        position: document.getElementById('regPosition').value
       });
 
       if (res.success) {
@@ -4168,7 +4143,6 @@ const App = {
             <div class="font-bold text-sm text-slate-800">ข้อมูลผู้ขอใช้งาน</div>
             <div>ชื่อ: <strong>${escapeHtml(req.name)}</strong></div>
             <div>ตำแหน่ง: <strong>${escapeHtml(req.position)}</strong></div>
-            <div>พื้นที่รับผิดชอบ: <strong>${escapeHtml(req.responsible_area)}</strong></div>
           </div>
 
           <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1">
@@ -4340,12 +4314,6 @@ const App = {
             </div>
           </div>
 
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่รับผิดชอบ (Responsible Area) <span class="text-red-500">*</span></label>
-            <input type="text" id="newUserArea" list="newUserAreaSuggestions" required placeholder="เช่น PD1 / PD1 Pack, แผนก Utilities" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
-            ${this.renderWorkAreaDatalistHtml('newUserAreaSuggestions')}
-          </div>
-
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">เบอร์โทรศัพท์</label>
@@ -4380,7 +4348,6 @@ const App = {
       password: document.getElementById('newUserPassword').value,
       role: document.getElementById('newUserRole').value,
       position: document.getElementById('newUserPosition').value,
-      responsible_area: document.getElementById('newUserArea').value,
       phone: document.getElementById('newUserPhone').value,
       email: document.getElementById('newUserEmail').value
     });
@@ -4437,12 +4404,6 @@ const App = {
             </div>
           </div>
 
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่รับผิดชอบ (Responsible Area)</label>
-            <input type="text" id="editUserArea" list="editUserAreaSuggestions" required value="${escapeHtml(user.responsible_area)}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
-            ${this.renderWorkAreaDatalistHtml('editUserAreaSuggestions')}
-          </div>
-
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">เบอร์โทรศัพท์</label>
@@ -4489,13 +4450,12 @@ const App = {
     const name = document.getElementById('editUserName').value;
     const position = document.getElementById('editUserPosition').value;
     const role = document.getElementById('editUserRole').value;
-    const responsible_area = document.getElementById('editUserArea').value;
     const phone = document.getElementById('editUserPhone').value;
     const email = document.getElementById('editUserEmail').value;
     const status = document.getElementById('editUserStatus').value;
     const password = document.getElementById('editUserPassword').value;
 
-    const payload = { id: userId, name, position, role, responsible_area, phone, email, status };
+    const payload = { id: userId, name, position, role, phone, email, status };
     if (password) payload.password = password;
 
     const res = await window.ApiClient.saveUser(payload);

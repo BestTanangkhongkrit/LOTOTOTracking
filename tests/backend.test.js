@@ -1319,3 +1319,47 @@ test('PD1 sub-areas sort as LINE ICE followed by LINE 1 through LINE 10', async 
   const pd1Pack = getRes.data.hierarchy.find(m => m.code === 'PD1').groups.find(g => g.code === 'PD1 Pack');
   assert.deepEqual(pd1Pack.sub_areas.map(s => s.name), expectedOrder);
 });
+
+test('Registration, initial setup, and admin user management succeed without responsible_area', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => server.close());
+
+  const setupRes = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'noarea_admin',
+      password: 'StrongPassword123',
+      name: 'No Area Admin',
+      position: 'ช่างซ่อมบำรุง'
+    }
+  });
+  assert.equal(setupRes.status, 201);
+  assert.equal(setupRes.data.user.responsible_area, '-');
+  const adminToken = setupRes.data.token;
+
+  const regRes = await jsonFetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    body: {
+      username: 'noarea_op',
+      password: 'OperatorPassword123',
+      name: 'No Area Operator',
+      position: 'พนักงานคุมเครื่อง'
+    }
+  });
+  assert.equal(regRes.status, 201);
+  assert.equal(regRes.data.user.responsible_area, '-');
+
+  const createUserRes = await jsonFetch(`${baseUrl}/api/users`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      username: 'noarea_op2',
+      password: 'OperatorPassword123',
+      name: 'No Area Operator 2',
+      position: 'ช่างซ่อมบำรุง',
+      role: 'OPERATOR'
+    }
+  });
+  assert.equal(createUserRes.status, 201);
+  assert.equal(createUserRes.data.user.responsible_area, '-');
+});
