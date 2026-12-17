@@ -275,6 +275,30 @@ BEGIN
 END;
 
 -- ------------------------------------------------------------------------------
+-- 7. Table: ResponsibleAreas (Managed Responsible Areas linked to PD1/PD2 & Group)
+-- ------------------------------------------------------------------------------
+IF OBJECT_ID('dbo.ResponsibleAreas', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ResponsibleAreas (
+        id NVARCHAR(50) PRIMARY KEY,
+        name NVARCHAR(100) NOT NULL,
+        main_area NVARCHAR(20) NOT NULL DEFAULT N'PD1',
+        sub_group NVARCHAR(50) NOT NULL DEFAULT N'PD1 Pack',
+        created_by NVARCHAR(50) NULL,
+        created_by_name NVARCHAR(100) NULL,
+        created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+        updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+
+    EXEC(N'
+        INSERT INTO dbo.ResponsibleAreas (id, name, main_area, sub_group, created_by_name)
+        VALUES
+            (N''RA-DEFAULT-1'', N''PD1 Mix'', N''PD1'', N''PD1 Mix'', N''System''),
+            (N''RA-DEFAULT-2'', N''PD1 Pack'', N''PD1'', N''PD1 Pack'', N''System'');
+    ');
+END;
+
+-- ------------------------------------------------------------------------------
 -- Indexes
 -- ------------------------------------------------------------------------------
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Users_Username' AND object_id = OBJECT_ID('dbo.Users'))
@@ -319,4 +343,9 @@ END;
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_Positions_Name' AND object_id = OBJECT_ID('dbo.Positions'))
 BEGIN
     EXEC(N'CREATE UNIQUE INDEX UX_Positions_Name ON dbo.Positions(name)');
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_ResponsibleAreas_Name' AND object_id = OBJECT_ID('dbo.ResponsibleAreas'))
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX UX_ResponsibleAreas_Name ON dbo.ResponsibleAreas(name)');
 END;

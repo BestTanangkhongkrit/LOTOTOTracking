@@ -222,6 +222,25 @@ const ApiClient = {
     });
   },
 
+  async getResponsibleAreas() {
+    const data = await this.request('/responsible-areas');
+    if (!data.success) return [];
+    return data.responsibleAreas || [];
+  },
+
+  async createResponsibleArea(areaData) {
+    return this.request('/responsible-areas', {
+      method: 'POST',
+      body: areaData
+    });
+  },
+
+  async deleteResponsibleArea(id) {
+    return this.request(`/responsible-areas/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+  },
+
   async getRequests() {
     const data = await this.request('/requests');
     if (!data.success) throw new Error(data.message || 'ไม่สามารถโหลดรายการคำขอได้');

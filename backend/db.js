@@ -156,6 +156,20 @@ function mapPositionRow(row) {
   };
 }
 
+function mapResponsibleAreaRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    main_area: row.main_area || 'PD1',
+    sub_group: row.sub_group || 'PD1 Pack',
+    created_by: row.created_by || null,
+    created_by_name: row.created_by_name || null,
+    created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
+    updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null
+  };
+}
+
 class DatabaseService {
   constructor(sqlConfig) {
     this.sqlConfig = sqlConfig;
@@ -649,6 +663,70 @@ class DatabaseService {
       .request()
       .input('id', sql.NVarChar(50), id)
       .query('DELETE FROM dbo.Positions WHERE id = @id');
+    if (!res.rowsAffected[0]) return null;
+    return existing;
+  }
+
+  async listResponsibleAreas() {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .query(`
+        SELECT *
+        FROM dbo.ResponsibleAreas
+        ORDER BY created_at ASC, name ASC
+      `);
+    return res.recordset.map(mapResponsibleAreaRow);
+  }
+
+  async findResponsibleAreaById(id) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .query('SELECT * FROM dbo.ResponsibleAreas WHERE id = @id');
+    return mapResponsibleAreaRow(res.recordset[0]);
+  }
+
+  async findResponsibleAreaByName(name) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('name', sql.NVarChar(100), name)
+      .query('SELECT * FROM dbo.ResponsibleAreas WHERE LOWER(name) = LOWER(@name)');
+    return mapResponsibleAreaRow(res.recordset[0]);
+  }
+
+  async createResponsibleArea(areaObj) {
+    const pool = await this.getPool();
+    const now = new Date();
+    await pool
+      .request()
+      .input('id', sql.NVarChar(50), areaObj.id)
+      .input('name', sql.NVarChar(100), areaObj.name)
+      .input('main_area', sql.NVarChar(20), areaObj.main_area)
+      .input('sub_group', sql.NVarChar(50), areaObj.sub_group)
+      .input('created_by', sql.NVarChar(50), areaObj.created_by || null)
+      .input('created_by_name', sql.NVarChar(100), areaObj.created_by_name || null)
+      .input('now', sql.DateTime2, now)
+      .query(`
+        INSERT INTO dbo.ResponsibleAreas (
+          id, name, main_area, sub_group, created_by, created_by_name, created_at, updated_at
+        ) VALUES (
+          @id, @name, @main_area, @sub_group, @created_by, @created_by_name, @now, @now
+        )
+      `);
+    return this.findResponsibleAreaById(areaObj.id);
+  }
+
+  async deleteResponsibleArea(id) {
+    const existing = await this.findResponsibleAreaById(id);
+    if (!existing) return null;
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .query('DELETE FROM dbo.ResponsibleAreas WHERE id = @id');
     if (!res.rowsAffected[0]) return null;
     return existing;
   }

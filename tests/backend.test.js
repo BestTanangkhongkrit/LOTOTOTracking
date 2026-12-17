@@ -42,6 +42,10 @@ class InMemorySqlDbDouble {
       { id: 'POS-DEFAULT-1', name: 'ช่างซ่อมบำรุง', created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
       { id: 'POS-DEFAULT-2', name: 'พนักงานคุมเครื่อง', created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }
     ];
+    this.responsibleAreas = [
+      { id: 'RA-DEFAULT-1', name: 'PD1 Mix', main_area: 'PD1', sub_group: 'PD1 Mix', created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+      { id: 'RA-DEFAULT-2', name: 'PD1 Pack', main_area: 'PD1', sub_group: 'PD1 Pack', created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }
+    ];
     this.requests = [];
     this.history = [];
   }
@@ -238,6 +242,34 @@ class InMemorySqlDbDouble {
     const idx = this.positions.findIndex(p => p.id === id);
     if (idx === -1) return null;
     const [removed] = this.positions.splice(idx, 1);
+    return { ...removed };
+  }
+
+  async listResponsibleAreas() {
+    return this.responsibleAreas.map(a => ({ ...a }));
+  }
+
+  async findResponsibleAreaById(id) {
+    const found = this.responsibleAreas.find(a => a.id === id);
+    return found ? { ...found } : null;
+  }
+
+  async findResponsibleAreaByName(name) {
+    const found = this.responsibleAreas.find(a => a.name.toLowerCase() === String(name).toLowerCase());
+    return found ? { ...found } : null;
+  }
+
+  async createResponsibleArea(areaObj) {
+    const now = new Date().toISOString();
+    const record = { ...areaObj, created_at: now, updated_at: now };
+    this.responsibleAreas.push(record);
+    return { ...record };
+  }
+
+  async deleteResponsibleArea(id) {
+    const idx = this.responsibleAreas.findIndex(a => a.id === id);
+    if (idx === -1) return null;
+    const [removed] = this.responsibleAreas.splice(idx, 1);
     return { ...removed };
   }
 
@@ -1362,4 +1394,87 @@ test('Registration, initial setup, and admin user management succeed without res
   });
   assert.equal(createUserRes.status, 201);
   assert.equal(createUserRes.data.user.responsible_area, '-');
+});
+
+test('Managed Responsible Areas API defaults to PD1 Mix & PD1 Pack with Admin add/delete and auto-linking', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => server.close());
+
+  const adminSetup = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'ra_admin',
+      password: 'StrongPassword123',
+      name: 'RA Admin',
+      position: 'ช่างซ่อมบำรุง',
+      responsible_area: 'PD1 Pack'
+    }
+  });
+  assert.equal(adminSetup.status, 201);
+  const adminToken = adminSetup.data.token;
+
+  const opReg = await jsonFetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    body: {
+      username: 'ra_operator',
+      password: 'OperatorPassword123',
+      name: 'RA Operator',
+      position: 'พนักงานคุมเครื่อง'
+    }
+  });
+  assert.equal(opReg.status, 201);
+  const opToken = opReg.data.token;
+
+  // Defaults include PD1 Mix and PD1 Pack with auto-linked main_area & sub_group
+  const listRes = await jsonFetch(`${baseUrl}/api/responsible-areas`, {
+    headers: { Authorization: `Bearer ${opToken}` }
+  });
+  assert.equal(listRes.status, 200);
+  assert.deepEqual(
+    listRes.data.responsibleAreas.map(a => ({ name: a.name, main_area: a.main_area, sub_group: a.sub_group })),
+    [
+      { name: 'PD1 Mix', main_area: 'PD1', sub_group: 'PD1 Mix' },
+      { name: 'PD1 Pack', main_area: 'PD1', sub_group: 'PD1 Pack' }
+    ]
+  );
+
+  // Operator cannot create responsible area (403)
+  const opAdd = await jsonFetch(`${baseUrl}/api/responsible-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${opToken}` },
+    body: { name: 'PD2 Pack' }
+  });
+  assert.equal(opAdd.status, 403);
+
+  // Admin creates PD2 Pack without explicit sub_group -> auto-infers PD2 / PD2 Pack
+  const addPd2 = await jsonFetch(`${baseUrl}/api/responsible-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { name: 'PD2 Pack' }
+  });
+  assert.equal(addPd2.status, 201);
+  assert.equal(addPd2.data.responsibleArea.main_area, 'PD2');
+  assert.equal(addPd2.data.responsibleArea.sub_group, 'PD2 Pack');
+  const pd2Id = addPd2.data.responsibleArea.id;
+
+  // Duplicate fails with 409
+  const dupAdd = await jsonFetch(`${baseUrl}/api/responsible-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { name: 'pd2 pack' }
+  });
+  assert.equal(dupAdd.status, 409);
+
+  // Admin deletes added responsible area
+  const delRes = await jsonFetch(`${baseUrl}/api/responsible-areas/${encodeURIComponent(pd2Id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delRes.status, 200);
+
+  const delAgain = await jsonFetch(`${baseUrl}/api/responsible-areas/${encodeURIComponent(pd2Id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delAgain.status, 404);
 });

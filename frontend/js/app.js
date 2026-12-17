@@ -81,6 +81,37 @@ function compareWorkAreaSubAreas(a, b) {
   return nameA.localeCompare(nameB, 'th', { numeric: true, sensitivity: 'base' });
 }
 
+function inferResponsibleAreaLink(rawName) {
+  const name = String(rawName || '').trim();
+  if (!name) return null;
+  const normalized = name.replace(/[\s_-]+/g, ' ').trim().toUpperCase();
+  if (normalized === 'PD1 PACK' || (normalized.includes('PD1') && normalized.includes('PACK'))) {
+    return { main_area: 'PD1', sub_group: 'PD1 Pack' };
+  }
+  if (normalized === 'PD1 MIX' || (normalized.includes('PD1') && normalized.includes('MIX'))) {
+    return { main_area: 'PD1', sub_group: 'PD1 Mix' };
+  }
+  if (normalized.includes('ท้ายไลน์ 1') || normalized.includes('ท้ายไลน์1') || (normalized.includes('PD1') && normalized.includes('ท้ายไลน์'))) {
+    return { main_area: 'PD1', sub_group: 'ท้ายไลน์ 1' };
+  }
+  if (normalized === 'PD2 PACK' || (normalized.includes('PD2') && normalized.includes('PACK'))) {
+    return { main_area: 'PD2', sub_group: 'PD2 Pack' };
+  }
+  if (normalized === 'PD2 MIX' || (normalized.includes('PD2') && normalized.includes('MIX'))) {
+    return { main_area: 'PD2', sub_group: 'PD2 Mix' };
+  }
+  if (normalized.includes('ท้ายไลน์ 2') || normalized.includes('ท้ายไลน์2') || (normalized.includes('PD2') && normalized.includes('ท้ายไลน์'))) {
+    return { main_area: 'PD2', sub_group: 'ท้ายไลน์ 2' };
+  }
+  if (normalized.includes('PD2')) {
+    return { main_area: 'PD2', sub_group: 'PD2 Pack' };
+  }
+  if (normalized.includes('PD1')) {
+    return { main_area: 'PD1', sub_group: 'PD1 Pack' };
+  }
+  return null;
+}
+
 function formatBorrowReturnDurationTh(startIso, endIso = new Date()) {
   if (!startIso || !endIso) return '-';
   const startMs = new Date(startIso).getTime();
@@ -279,6 +310,7 @@ const App = {
   workAreas: [],
   workAreaHierarchy: [],
   positions: [],
+  responsibleAreas: [],
   serverStatus: null,
   allowSelfRegister: true,
   selectedPhotoBase64: null,
@@ -349,6 +381,7 @@ const App = {
     this.approvers = [];
     this.workAreas = [];
     this.workAreaHierarchy = [];
+    this.responsibleAreas = [];
     this.checklistDrafts = {};
     this.returnPhotoDrafts = {};
     this.renderHeader();
@@ -365,6 +398,7 @@ const App = {
     this.approvers = [];
     this.workAreas = [];
     this.workAreaHierarchy = [];
+    this.responsibleAreas = [];
     this.checklistDrafts = {};
     this.returnPhotoDrafts = {};
     this.renderHeader();
@@ -397,17 +431,21 @@ const App = {
   },
 
   renderWorkAreaDatalistHtml(datalistId = 'workAreaSuggestions') {
-    const options = [];
+    const optionsSet = new Set();
+    (this.responsibleAreas || []).forEach(ra => {
+      if (ra && ra.name) optionsSet.add(ra.name);
+    });
     const hierarchy = this.getWorkAreaHierarchy();
     hierarchy.forEach(main => {
-      options.push(main.label);
+      optionsSet.add(main.label);
       main.groups.forEach(group => {
-        options.push(`${main.label} / ${group.label}`);
+        optionsSet.add(`${main.label} / ${group.label}`);
         (group.sub_areas || []).forEach(sub => {
-          options.push(`${main.label} / ${group.label} / ${sub.name}`);
+          optionsSet.add(`${main.label} / ${group.label} / ${sub.name}`);
         });
       });
     });
+    const options = Array.from(optionsSet);
     return `
       <datalist id="${escapeHtml(datalistId)}">
         ${options.map(opt => `<option value="${escapeHtml(opt)}"></option>`).join('')}
@@ -421,7 +459,8 @@ const App = {
       window.ApiClient.getRequests(),
       window.ApiClient.getApprovers(),
       window.ApiClient.getWorkAreas(),
-      window.ApiClient.getPositions()
+      window.ApiClient.getPositions(),
+      window.ApiClient.getResponsibleAreas()
     ];
     if (this.isAdmin()) {
       tasks.push(window.ApiClient.getUsers());
@@ -443,7 +482,8 @@ const App = {
         }))
       : this.buildLocalWorkAreaHierarchy(this.workAreas);
     this.positions = Array.isArray(results[4]) ? results[4] : [];
-    this.users = this.isAdmin() ? (results[5] || []) : [];
+    this.responsibleAreas = Array.isArray(results[5]) ? results[5] : [];
+    this.users = this.isAdmin() ? (results[6] || []) : [];
   },
 
   buildPositionOptionsHtml(selectedValue = '', placeholder = '-- เลือกตำแหน่ง --', includeFallbackCurrent = true) {
@@ -856,6 +896,319 @@ const App = {
           accountPositionsCount.innerText = `${this.positions.length} ตำแหน่ง`;
         }
       }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '🗑️ ยืนยันการลบ';
+      }
+    }
+  },
+
+  buildResponsibleAreaOptionsHtml(selectedValue = '', placeholder = '-- เลือกพื้นที่รับผิดชอบ --') {
+    const trimmedSelected = String(selectedValue || '').trim();
+    const list = Array.isArray(this.responsibleAreas) ? this.responsibleAreas : [];
+    const options = [`<option value="">${escapeHtml(placeholder)}</option>`];
+    list.forEach(item => {
+      const isSelected = trimmedSelected && item.name.toLowerCase() === trimmedSelected.toLowerCase();
+      options.push(`<option value="${escapeHtml(item.name)}" ${isSelected ? 'selected' : ''}>${escapeHtml(item.name)}</option>`);
+    });
+    return options.join('');
+  },
+
+  resolveResponsibleAreaLink(areaName) {
+    const trimmed = String(areaName || '').trim();
+    if (!trimmed) return null;
+    const matched = (this.responsibleAreas || []).find(
+      a => a.name.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (matched) {
+      return {
+        main_area: matched.main_area,
+        sub_group: matched.sub_group,
+        name: matched.name
+      };
+    }
+    const inferred = inferResponsibleAreaLink(trimmed);
+    if (inferred) {
+      return {
+        main_area: inferred.main_area,
+        sub_group: inferred.sub_group,
+        name: trimmed
+      };
+    }
+    return null;
+  },
+
+  syncAllResponsibleAreaSelects(preferValue = null) {
+    const sel = document.getElementById('reqArea');
+    if (sel && sel.tagName === 'SELECT') {
+      const desired = preferValue !== null && preferValue !== undefined ? preferValue : sel.value;
+      sel.innerHTML = this.buildResponsibleAreaOptionsHtml(desired, '-- เลือกพื้นที่รับผิดชอบ --');
+      this.handleRequestResponsibleAreaChange(sel.value);
+    }
+  },
+
+  renderManageResponsibleAreasModalList() {
+    const list = Array.isArray(this.responsibleAreas) ? this.responsibleAreas : [];
+    if (list.length === 0) {
+      return `
+        <div class="text-center py-6 px-4 border-2 border-dashed border-slate-200 rounded-xl bg-slate-50/60">
+          <div class="text-xs font-semibold text-slate-500">ยังไม่มีรายการพื้นที่รับผิดชอบในระบบ</div>
+          <div class="text-[11px] text-slate-400 mt-1">พิมพ์ชื่อพื้นที่รับผิดชอบด้านบนแล้วกด "+ เพิ่ม"</div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+        ${list.map((area, idx) => {
+          const isPd1 = area.main_area === 'PD1';
+          return `
+            <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white transition">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-6 h-6 rounded-lg ${isPd1 ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'} text-[11px] font-bold flex items-center justify-center shrink-0">
+                  ${idx + 1}
+                </span>
+                <div class="min-w-0">
+                  <div class="font-semibold text-slate-800 text-xs md:text-sm truncate">${escapeHtml(area.name)}</div>
+                  <div class="text-[10px] text-slate-500">
+                    เชื่อมโยงอัตโนมัติ: <strong class="${isPd1 ? 'text-amber-700' : 'text-sky-700'}">${escapeHtml(area.main_area)}</strong> › <strong class="text-slate-700">${escapeHtml(area.sub_group)}</strong>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onclick="App.openDeleteResponsibleAreaModal('${escapeHtml(area.id)}')"
+                class="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition shrink-0"
+                title="ลบพื้นที่รับผิดชอบนี้"
+              >
+                🗑️ ลบ
+              </button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  },
+
+  showManageResponsibleAreasModal() {
+    if (!this.isAdmin()) {
+      this.showToast('เฉพาะ Admin เท่านั้นที่เพิ่มหรือลบพื้นที่รับผิดชอบได้', 'info');
+      return;
+    }
+
+    document.getElementById('manageRespAreasModal')?.remove();
+    const modal = document.createElement('div');
+    modal.className = 'fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop';
+    modal.id = 'manageRespAreasModal';
+
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl modal-content-animated space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div>
+            <h3 class="font-bold text-slate-800 text-base">📍 จัดการพื้นที่รับผิดชอบ (เพิ่ม / ลบ)</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">แต่ละพื้นที่รับผิดชอบจะเชื่อมโยงกับหัวข้อหลัก (PD1/PD2) และกลุ่มงานโดยอัตโนมัติ</p>
+          </div>
+          <button type="button" onclick="document.getElementById('manageRespAreasModal').remove()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+
+        <form class="space-y-3" onsubmit="App.handleAddResponsibleArea(event)">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อพื้นที่รับผิดชอบใหม่ <span class="text-red-500">*</span></label>
+            <input
+              type="text"
+              id="modalNewRespAreaName"
+              required
+              maxlength="100"
+              oninput="App.handleNewRespAreaNameInput(this.value)"
+              placeholder="เช่น PD2 Pack, PD2 Mix, ท้ายไลน์ 1, ท้ายไลน์ 2"
+              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500"
+            >
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">เชื่อมโยงหัวข้อหลัก <span class="text-red-500">*</span></label>
+              <select id="modalNewRespAreaMain" required onchange="App.handleNewRespAreaMainChange(this.value)" class="w-full px-3 py-2 text-xs md:text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+                <option value="PD1">PD1</option>
+                <option value="PD2">PD2</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">เชื่อมโยงกลุ่มงาน <span class="text-red-500">*</span></label>
+              <select id="modalNewRespAreaGroup" required class="w-full px-3 py-2 text-xs md:text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+                <option value="PD1 Pack">PD1 Pack</option>
+                <option value="PD1 Mix">PD1 Mix</option>
+                <option value="ท้ายไลน์ 1">ท้ายไลน์ 1</option>
+              </select>
+            </div>
+          </div>
+
+          <button type="submit" id="modalAddRespAreaBtn" class="w-full py-2 text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl shadow transition">
+            + เพิ่มพื้นที่รับผิดชอบ
+          </button>
+        </form>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between text-xs text-slate-500">
+            <span class="font-semibold">รายการพื้นที่รับผิดชอบปัจจุบัน</span>
+            <span id="modalRespAreasCount" class="font-bold text-slate-700">${this.responsibleAreas.length} รายการ</span>
+          </div>
+          <div id="manageRespAreasModalList">
+            ${this.renderManageResponsibleAreasModalList()}
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-2 border-t border-slate-100">
+          <button type="button" onclick="document.getElementById('manageRespAreasModal').remove()" class="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800">
+            เสร็จสิ้น
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+    setTimeout(() => document.getElementById('modalNewRespAreaName')?.focus(), 30);
+  },
+
+  handleNewRespAreaMainChange(mainCode, preferGroup = null) {
+    const groupSel = document.getElementById('modalNewRespAreaGroup');
+    if (!groupSel) return;
+    const mainObj = DEFAULT_WORK_AREA_STRUCTURE.find(m => m.code === mainCode) || DEFAULT_WORK_AREA_STRUCTURE[0];
+    groupSel.innerHTML = mainObj.groups
+      .map(g => `<option value="${escapeHtml(g.code)}" ${preferGroup === g.code ? 'selected' : ''}>${escapeHtml(g.label)}</option>`)
+      .join('');
+    if (preferGroup && mainObj.groups.some(g => g.code === preferGroup)) {
+      groupSel.value = preferGroup;
+    }
+  },
+
+  handleNewRespAreaNameInput(value) {
+    const inferred = inferResponsibleAreaLink(value);
+    if (!inferred) return;
+    const mainSel = document.getElementById('modalNewRespAreaMain');
+    if (mainSel) {
+      mainSel.value = inferred.main_area;
+      this.handleNewRespAreaMainChange(inferred.main_area, inferred.sub_group);
+    }
+  },
+
+  async handleAddResponsibleArea(e) {
+    e.preventDefault();
+    if (!this.isAdmin()) return;
+
+    const nameInput = document.getElementById('modalNewRespAreaName');
+    const mainSel = document.getElementById('modalNewRespAreaMain');
+    const groupSel = document.getElementById('modalNewRespAreaGroup');
+    const btn = document.getElementById('modalAddRespAreaBtn');
+
+    const name = nameInput ? nameInput.value.trim() : '';
+    const main_area = mainSel ? mainSel.value : 'PD1';
+    const sub_group = groupSel ? groupSel.value : 'PD1 Pack';
+    if (!name) return;
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'กำลังเพิ่ม...';
+    }
+
+    try {
+      const res = await window.ApiClient.createResponsibleArea({ name, main_area, sub_group });
+      if (!res.success) {
+        this.showToast(res.message || 'ไม่สามารถเพิ่มพื้นที่รับผิดชอบได้', 'info');
+        return;
+      }
+
+      if (nameInput) nameInput.value = '';
+      this.showToast(res.message || 'เพิ่มพื้นที่รับผิดชอบสำเร็จ', 'success');
+      this.responsibleAreas = await window.ApiClient.getResponsibleAreas();
+
+      this.syncAllResponsibleAreaSelects(res.responsibleArea ? res.responsibleArea.name : name);
+
+      const listEl = document.getElementById('manageRespAreasModalList');
+      if (listEl) listEl.innerHTML = this.renderManageResponsibleAreasModalList();
+      const countEl = document.getElementById('modalRespAreasCount');
+      if (countEl) countEl.innerText = `${this.responsibleAreas.length} รายการ`;
+
+      setTimeout(() => document.getElementById('modalNewRespAreaName')?.focus(), 30);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '+ เพิ่มพื้นที่รับผิดชอบ';
+      }
+    }
+  },
+
+  openDeleteResponsibleAreaModal(areaId) {
+    if (!this.isAdmin()) {
+      this.showToast('เฉพาะ Admin เท่านั้นที่ลบพื้นที่รับผิดชอบได้', 'info');
+      return;
+    }
+    const area = this.responsibleAreas.find(a => a.id === areaId);
+    if (!area) return;
+
+    document.getElementById('deleteRespAreaModal')?.remove();
+    const modal = document.createElement('div');
+    modal.className = 'fixed inset-0 z-[60] flex items-center justify-center p-4 modal-backdrop';
+    modal.id = 'deleteRespAreaModal';
+
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl modal-content-animated space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h3 class="font-bold text-slate-800 text-base">ยืนยันการลบพื้นที่รับผิดชอบ</h3>
+          <button type="button" onclick="document.getElementById('deleteRespAreaModal').remove()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+
+        <div class="space-y-2 text-xs text-slate-600">
+          <p>คุณต้องการลบพื้นที่รับผิดชอบนี้ออกจากตัวเลือกใช่หรือไม่?</p>
+          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 space-y-0.5">
+            <div class="font-bold text-sm">📍 ${escapeHtml(area.name)}</div>
+            <div class="text-[11px] text-rose-700">เชื่อมโยง: ${escapeHtml(area.main_area)} › ${escapeHtml(area.sub_group)}</div>
+          </div>
+          <p class="text-[11px] text-slate-400">
+            หมายเหตุ: ประวัติคำขอเดิมที่ใช้พื้นที่รับผิดชอบนี้จะยังคงถูกเก็บรักษาไว้ตามเดิม
+          </p>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" onclick="document.getElementById('deleteRespAreaModal').remove()" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200">
+            ยกเลิก
+          </button>
+          <button type="button" id="confirmDeleteRespAreaBtn" onclick="App.confirmDeleteResponsibleArea('${escapeHtml(area.id)}')" class="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 rounded-xl shadow">
+            🗑️ ยืนยันการลบ
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+  },
+
+  async confirmDeleteResponsibleArea(areaId) {
+    if (!this.isAdmin()) return;
+    const btn = document.getElementById('confirmDeleteRespAreaBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'กำลังลบ...';
+    }
+
+    try {
+      const res = await window.ApiClient.deleteResponsibleArea(areaId);
+      if (!res.success) {
+        this.showToast(res.message || 'ไม่สามารถลบพื้นที่รับผิดชอบได้', 'info');
+        return;
+      }
+
+      document.getElementById('deleteRespAreaModal')?.remove();
+      this.showToast(res.message || 'ลบพื้นที่รับผิดชอบเรียบร้อยแล้ว', 'success');
+      this.responsibleAreas = await window.ApiClient.getResponsibleAreas();
+
+      this.syncAllResponsibleAreaSelects(null);
+
+      const listEl = document.getElementById('manageRespAreasModalList');
+      if (listEl) listEl.innerHTML = this.renderManageResponsibleAreasModalList();
+      const countEl = document.getElementById('modalRespAreasCount');
+      if (countEl) countEl.innerText = `${this.responsibleAreas.length} รายการ`;
     } finally {
       if (btn) {
         btn.disabled = false;
@@ -1415,10 +1768,13 @@ const App = {
     this.navigateTo('request');
     if (preselect) {
       setTimeout(() => {
-        const mainSel = document.getElementById('reqWorkAreaMain');
-        if (mainSel) {
-          mainSel.value = preselect.main_area;
-          this.handleRequestMainAreaChange(preselect.main_area, preselect.sub_group, preselect.id);
+        const matchedResp = (this.responsibleAreas || []).find(a => a.sub_group === preselect.sub_group);
+        const areaSel = document.getElementById('reqArea');
+        if (matchedResp && areaSel) {
+          areaSel.value = matchedResp.name;
+          this.handleRequestResponsibleAreaChange(matchedResp.name, preselect.id);
+        } else {
+          this.applyLinkedWorkAreaToRequestForm(preselect.main_area, preselect.sub_group, preselect.id);
         }
       }, 30);
     }
@@ -1758,6 +2114,11 @@ const App = {
     const defaultAuthorizer = authorizerOptions.find(u => u.id === this.currentUser.id) || authorizerOptions[0] || null;
     const needsAuthorizerPassword = defaultAuthorizer ? defaultAuthorizer.id !== this.currentUser.id : true;
 
+    const matchedUserRespArea = (this.responsibleAreas || []).find(
+      a => this.currentUser.responsible_area && a.name.toLowerCase() === String(this.currentUser.responsible_area).trim().toLowerCase()
+    );
+    const initialResponsibleArea = matchedUserRespArea ? matchedUserRespArea.name : '';
+
     container.innerHTML = `
       <div class="max-w-3xl mx-auto space-y-6">
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex items-center justify-between gap-3">
@@ -1799,9 +2160,17 @@ const App = {
               </div>
 
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่รับผิดชอบ <span class="text-red-500">*</span></label>
-                <input type="text" id="reqArea" list="reqWorkAreaSuggestions" required value="${escapeHtml(this.currentUser.responsible_area && this.currentUser.responsible_area !== '-' ? this.currentUser.responsible_area : '')}" placeholder="เช่น PD1 / PD1 Pack, แผนกซ่อมบำรุง" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-50">
-                ${this.renderWorkAreaDatalistHtml('reqWorkAreaSuggestions')}
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-xs font-semibold text-slate-700">พื้นที่รับผิดชอบ <span class="text-red-500">*</span></label>
+                  ${admin ? `
+                    <button type="button" onclick="App.showManageResponsibleAreasModal()" class="text-[11px] font-bold text-amber-700 hover:underline">
+                      + เพิ่ม/ลบ
+                    </button>
+                  ` : ''}
+                </div>
+                <select id="reqArea" required onchange="App.handleRequestResponsibleAreaChange(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+                  ${this.buildResponsibleAreaOptionsHtml(initialResponsibleArea, '-- เลือกพื้นที่รับผิดชอบ --')}
+                </select>
               </div>
             </div>
           </div>
@@ -1822,30 +2191,37 @@ const App = {
 
             <div class="space-y-3">
               <div class="flex items-center justify-between gap-2 flex-wrap">
-                <div class="text-xs text-slate-500">เลือกหัวข้อหลัก (PD1 / PD2), กลุ่มงาน (Pack / Mix / ท้ายไลน์ 1 / ท้ายไลน์ 2) และพื้นที่ย่อย</div>
+                <div class="text-xs text-slate-500">หัวข้อหลัก (PD1 / PD2) และกลุ่มงานเชื่อมโยงอัตโนมัติจากการเลือกพื้นที่รับผิดชอบ — เลือกเฉพาะพื้นที่ย่อย</div>
                 <div id="reqWorkAreaPreview" class="text-[11px] font-bold text-amber-700 hidden"></div>
               </div>
 
               <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">หัวข้อหลัก (PD1 / PD2) <span class="text-red-500">*</span></label>
-                  <select id="reqWorkAreaMain" required onchange="App.handleRequestMainAreaChange(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
-                    <option value="">-- เลือก PD1 / PD2 --</option>
-                    ${this.getWorkAreaHierarchy().map(m => `<option value="${escapeHtml(m.code)}">${escapeHtml(m.label)}</option>`).join('')}
-                  </select>
+                  <div class="flex items-center justify-between mb-1">
+                    <label class="block text-xs font-semibold text-slate-700">หัวข้อหลัก (PD1 / PD2)</label>
+                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">อัตโนมัติ</span>
+                  </div>
+                  <input type="hidden" id="reqWorkAreaMain" value="">
+                  <div id="reqWorkAreaMainDisplay" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-100 text-slate-400 font-semibold">
+                    -- เชื่อมโยงจากพื้นที่รับผิดชอบ --
+                  </div>
                 </div>
 
                 <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">กลุ่มงาน <span class="text-red-500">*</span></label>
-                  <select id="reqWorkAreaGroup" required disabled onchange="App.handleRequestGroupAreaChange(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500">
-                    <option value="">-- เลือกหัวข้อหลักก่อน --</option>
-                  </select>
+                  <div class="flex items-center justify-between mb-1">
+                    <label class="block text-xs font-semibold text-slate-700">กลุ่มงาน</label>
+                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">อัตโนมัติ</span>
+                  </div>
+                  <input type="hidden" id="reqWorkAreaGroup" value="">
+                  <div id="reqWorkAreaGroupDisplay" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-100 text-slate-400 font-semibold">
+                    -- เชื่อมโยงจากหัวข้อหลัก --
+                  </div>
                 </div>
 
                 <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่ย่อย</label>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่ย่อย <span class="text-red-500">*</span></label>
                   <select id="reqWorkAreaSub" disabled onchange="App.updateRequestWorkAreaPreview()" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500">
-                    <option value="">-- เลือกกลุ่มงานก่อน --</option>
+                    <option value="">-- เลือกพื้นที่รับผิดชอบก่อน --</option>
                   </select>
                 </div>
               </div>
@@ -2027,6 +2403,7 @@ const App = {
     if (preselectedLototoCode) {
       this.handleEquipmentSelectChange(preselectedLototoCode);
     }
+    this.handleRequestResponsibleAreaChange(initialResponsibleArea);
     this.updateBorrowTimeDisplay();
   },
 
@@ -2062,44 +2439,47 @@ const App = {
     if (pwdInput) pwdInput.required = needsPwd;
   },
 
-  handleRequestMainAreaChange(mainCode, preselectGroup = null, preselectSubId = null) {
-    const groupSel = document.getElementById('reqWorkAreaGroup');
-    const subSel = document.getElementById('reqWorkAreaSub');
-    const hint = document.getElementById('reqWorkAreaSubHint');
-    if (!groupSel || !subSel) return;
-
-    const mainObj = this.getWorkAreaHierarchy().find(m => m.code === mainCode);
-    if (!mainObj) {
-      groupSel.innerHTML = '<option value="">-- เลือกหัวข้อหลักก่อน --</option>';
-      groupSel.disabled = true;
-      groupSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500';
-      subSel.innerHTML = '<option value="">-- เลือกกลุ่มงานก่อน --</option>';
-      subSel.disabled = true;
-      subSel.required = false;
-      subSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500';
-      if (hint) hint.classList.add('hidden');
-      this.updateRequestWorkAreaPreview();
+  handleRequestResponsibleAreaChange(areaName, preselectSubId = null) {
+    const link = this.resolveResponsibleAreaLink(areaName);
+    if (!link) {
+      this.applyLinkedWorkAreaToRequestForm('', '', null);
       return;
     }
+    this.applyLinkedWorkAreaToRequestForm(link.main_area, link.sub_group, preselectSubId);
+  },
 
-    groupSel.disabled = false;
-    groupSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white';
-    groupSel.innerHTML = [
-      '<option value="">-- เลือกกลุ่มงาน --</option>',
-      ...mainObj.groups.map(g => `<option value="${escapeHtml(g.code)}" ${preselectGroup === g.code ? 'selected' : ''}>${escapeHtml(g.label)}</option>`)
-    ].join('');
+  applyLinkedWorkAreaToRequestForm(mainCode, groupCode, preselectSubId = null) {
+    const mainInput = document.getElementById('reqWorkAreaMain');
+    const groupInput = document.getElementById('reqWorkAreaGroup');
+    const mainDisplay = document.getElementById('reqWorkAreaMainDisplay');
+    const groupDisplay = document.getElementById('reqWorkAreaGroupDisplay');
 
-    if (preselectGroup) {
-      groupSel.value = preselectGroup;
-      this.handleRequestGroupAreaChange(preselectGroup, preselectSubId);
-    } else {
-      subSel.innerHTML = '<option value="">-- เลือกกลุ่มงานก่อน --</option>';
-      subSel.disabled = true;
-      subSel.required = false;
-      subSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500';
-      if (hint) hint.classList.add('hidden');
-      this.updateRequestWorkAreaPreview();
+    if (mainInput) mainInput.value = mainCode || '';
+    if (groupInput) groupInput.value = groupCode || '';
+
+    if (mainDisplay) {
+      if (mainCode) {
+        const isPd1 = mainCode === 'PD1';
+        mainDisplay.className = `w-full px-3 py-2 text-sm rounded-xl border font-bold ${isPd1 ? 'border-amber-300 bg-amber-50/70 text-amber-900' : 'border-sky-300 bg-sky-50/70 text-sky-900'}`;
+        mainDisplay.innerText = mainCode;
+      } else {
+        mainDisplay.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-100 text-slate-400 font-semibold';
+        mainDisplay.innerText = '-- เชื่อมโยงจากพื้นที่รับผิดชอบ --';
+      }
     }
+
+    if (groupDisplay) {
+      if (groupCode) {
+        const isPd1 = mainCode === 'PD1';
+        groupDisplay.className = `w-full px-3 py-2 text-sm rounded-xl border font-bold ${isPd1 ? 'border-amber-300 bg-amber-50/70 text-amber-900' : 'border-sky-300 bg-sky-50/70 text-sky-900'}`;
+        groupDisplay.innerText = groupCode;
+      } else {
+        groupDisplay.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-100 text-slate-400 font-semibold';
+        groupDisplay.innerText = '-- เชื่อมโยงจากหัวข้อหลัก --';
+      }
+    }
+
+    this.handleRequestGroupAreaChange(groupCode || '', preselectSubId);
   },
 
   handleRequestGroupAreaChange(groupCode, preselectSubId = null) {
@@ -2108,7 +2488,7 @@ const App = {
     if (!subSel) return;
 
     if (!groupCode) {
-      subSel.innerHTML = '<option value="">-- เลือกกลุ่มงานก่อน --</option>';
+      subSel.innerHTML = '<option value="">-- เลือกพื้นที่รับผิดชอบก่อน --</option>';
       subSel.disabled = true;
       subSel.required = false;
       subSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500';
@@ -2292,10 +2672,18 @@ const App = {
       if (listEl) listEl.innerHTML = this.renderQuickWorkAreaModalList(subGroup);
 
       if (this.currentTab === 'request' && res.workArea) {
-        const mainSel = document.getElementById('reqWorkAreaMain');
-        if (mainSel) {
-          mainSel.value = res.workArea.main_area;
-          this.handleRequestMainAreaChange(res.workArea.main_area, res.workArea.sub_group, res.workArea.id);
+        const currentGroup = document.getElementById('reqWorkAreaGroup')?.value;
+        if (currentGroup === res.workArea.sub_group) {
+          this.handleRequestGroupAreaChange(currentGroup, res.workArea.id);
+        } else {
+          const matchedResp = (this.responsibleAreas || []).find(a => a.sub_group === res.workArea.sub_group);
+          const areaSel = document.getElementById('reqArea');
+          if (matchedResp && areaSel) {
+            areaSel.value = matchedResp.name;
+            this.handleRequestResponsibleAreaChange(matchedResp.name, res.workArea.id);
+          } else if (!currentGroup) {
+            this.applyLinkedWorkAreaToRequestForm(res.workArea.main_area, res.workArea.sub_group, res.workArea.id);
+          }
         }
       }
       setTimeout(() => document.getElementById('quickSubAreaName')?.focus(), 30);
@@ -2489,11 +2877,18 @@ const App = {
       return;
     }
 
+    const selectedRespArea = document.getElementById('reqArea')?.value || '';
+    if (!selectedRespArea) {
+      this.showToast('กรุณาเลือกพื้นที่รับผิดชอบก่อนบันทึก', 'info');
+      document.getElementById('reqArea')?.focus();
+      return;
+    }
+
     const workAreaMain = document.getElementById('reqWorkAreaMain')?.value || '';
     const workAreaGroup = document.getElementById('reqWorkAreaGroup')?.value || '';
     const workAreaSubId = document.getElementById('reqWorkAreaSub')?.value || '';
     if (!workAreaMain || !workAreaGroup) {
-      this.showToast('กรุณาเลือกพื้นที่การทำงาน (PD1 / PD2 และกลุ่มงาน)', 'info');
+      this.showToast('กรุณาเลือกพื้นที่รับผิดชอบเพื่อให้ระบบเชื่อมโยงพื้นที่การทำงานอัตโนมัติ', 'info');
       return;
     }
     const groupSubs = this.workAreas.filter(w => w.sub_group === workAreaGroup);

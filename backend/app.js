@@ -118,6 +118,40 @@ function formatWorkAreaLabel(mainArea, subGroup, subName) {
   return [mainArea, subGroup, subName].filter(Boolean).join(' / ') || null;
 }
 
+function inferWorkAreaLinkFromName(rawName) {
+  const name = String(rawName || '').trim();
+  if (!name) return null;
+  if (WORK_AREA_GROUP_MAP.has(name)) {
+    return { main_area: WORK_AREA_GROUP_MAP.get(name), sub_group: name };
+  }
+  const normalized = name.replace(/[\s_-]+/g, ' ').trim().toUpperCase();
+  if (normalized === 'PD1 PACK' || (normalized.includes('PD1') && normalized.includes('PACK'))) {
+    return { main_area: 'PD1', sub_group: 'PD1 Pack' };
+  }
+  if (normalized === 'PD1 MIX' || (normalized.includes('PD1') && normalized.includes('MIX'))) {
+    return { main_area: 'PD1', sub_group: 'PD1 Mix' };
+  }
+  if (normalized.includes('ท้ายไลน์ 1') || normalized.includes('ท้ายไลน์1') || (normalized.includes('PD1') && normalized.includes('ท้ายไลน์'))) {
+    return { main_area: 'PD1', sub_group: 'ท้ายไลน์ 1' };
+  }
+  if (normalized === 'PD2 PACK' || (normalized.includes('PD2') && normalized.includes('PACK'))) {
+    return { main_area: 'PD2', sub_group: 'PD2 Pack' };
+  }
+  if (normalized === 'PD2 MIX' || (normalized.includes('PD2') && normalized.includes('MIX'))) {
+    return { main_area: 'PD2', sub_group: 'PD2 Mix' };
+  }
+  if (normalized.includes('ท้ายไลน์ 2') || normalized.includes('ท้ายไลน์2') || (normalized.includes('PD2') && normalized.includes('ท้ายไลน์'))) {
+    return { main_area: 'PD2', sub_group: 'ท้ายไลน์ 2' };
+  }
+  if (normalized.includes('PD2')) {
+    return { main_area: 'PD2', sub_group: 'PD2 Pack' };
+  }
+  if (normalized.includes('PD1')) {
+    return { main_area: 'PD1', sub_group: 'PD1 Pack' };
+  }
+  return null;
+}
+
 const BORROW_KEY_CHECKLIST = [
   {
     id: 'verify_lock_and_key_code',
@@ -994,6 +1028,137 @@ function createApp({ config, db, storage }) {
         success: true,
         deleted,
         message: `ลบตำแหน่ง "${deleted.name}" เรียบร้อยแล้ว`
+      });
+    })
+  );
+
+  // 9.7 Managed Responsible Areas (Default: PD1 Mix, PD1 Pack + Admin add/delete, linked to PD1/PD2 & Group)
+  app.get(
+    '/api/responsible-areas',
+    ensureAuthAndDbReady,
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const responsibleAreas = await db.listResponsibleAreas();
+      res.json({
+        success: true,
+        responsibleAreas: responsibleAreas.map(a => ({
+          id: a.id,
+          name: a.name,
+          main_area: a.main_area,
+          sub_group: a.sub_group,
+          created_at: a.created_at
+        }))
+      });
+    })
+  );
+
+  app.post(
+    '/api/responsible-areas',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const name = sanitizeText(req.body.name, 100);
+      const requestedMain = sanitizeText(req.body.main_area, 20).toUpperCase();
+      const requestedGroup = sanitizeText(req.body.sub_group, 50);
+
+      if (!name) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณาระบุชื่อพื้นที่รับผิดชอบ'
+        });
+      }
+
+      let resolvedMain = null;
+      let resolvedGroup = null;
+
+      if (requestedGroup) {
+        if (!WORK_AREA_GROUP_MAP.has(requestedGroup)) {
+          return res.status(400).json({
+            success: false,
+            message: 'กรุณาเลือกกลุ่มงานให้ถูกต้อง (PD1 Pack, PD1 Mix, ท้ายไลน์ 1, PD2 Pack, PD2 Mix หรือ ท้ายไลน์ 2)'
+          });
+        }
+        resolvedGroup = requestedGroup;
+        resolvedMain = WORK_AREA_GROUP_MAP.get(requestedGroup);
+        if (requestedMain && requestedMain !== resolvedMain) {
+          return res.status(400).json({
+            success: false,
+            message: 'กลุ่มงานที่เลือกไม่สอดคล้องกับหัวข้อหลัก (PD1 / PD2)'
+          });
+        }
+      } else {
+        const inferred = inferWorkAreaLinkFromName(name);
+        if (inferred) {
+          resolvedMain = inferred.main_area;
+          resolvedGroup = inferred.sub_group;
+        } else {
+          resolvedMain = ALLOWED_MAIN_AREAS.has(requestedMain) ? requestedMain : 'PD1';
+          resolvedGroup = resolvedMain === 'PD2' ? 'PD2 Pack' : 'PD1 Pack';
+        }
+      }
+
+      const existing = await db.findResponsibleAreaByName(name);
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          message: `พื้นที่รับผิดชอบ "${name}" มีอยู่ในระบบแล้ว`
+        });
+      }
+
+      try {
+        const created = await db.createResponsibleArea({
+          id: `RA-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+          name,
+          main_area: resolvedMain,
+          sub_group: resolvedGroup,
+          created_by: req.user.id,
+          created_by_name: req.user.name
+        });
+
+        return res.status(201).json({
+          success: true,
+          responsibleArea: created,
+          message: `เพิ่มพื้นที่รับผิดชอบ "${created.name}" (${created.main_area} › ${created.sub_group}) สำเร็จ`
+        });
+      } catch (err) {
+        if (err && (err.number === 2601 || err.number === 2627)) {
+          return res.status(409).json({
+            success: false,
+            message: `พื้นที่รับผิดชอบ "${name}" มีอยู่ในระบบแล้ว`
+          });
+        }
+        throw err;
+      }
+    })
+  );
+
+  app.delete(
+    '/api/responsible-areas/:id',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = sanitizeText(req.params.id, 50);
+      if (!id) {
+        return res.status(400).json({
+          success: false,
+          message: 'รหัสพื้นที่รับผิดชอบไม่ถูกต้อง'
+        });
+      }
+
+      const deleted = await db.deleteResponsibleArea(id);
+      if (!deleted) {
+        return res.status(404).json({
+          success: false,
+          message: 'ไม่พบพื้นที่รับผิดชอบที่ต้องการลบ'
+        });
+      }
+
+      return res.json({
+        success: true,
+        deleted,
+        message: `ลบพื้นที่รับผิดชอบ "${deleted.name}" เรียบร้อยแล้ว`
       });
     })
   );
