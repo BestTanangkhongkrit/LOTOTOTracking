@@ -897,7 +897,7 @@ const App = {
       mobileBottomNav.classList.toggle('hidden', !isAuthenticated);
     }
 
-    document.querySelectorAll('[data-nav="approvals"], [data-nav="accounts"]').forEach(btn => {
+    document.querySelectorAll('[data-nav="areas"], [data-nav="approvals"], [data-nav="accounts"]').forEach(btn => {
       if (isAuthenticated && admin) {
         btn.classList.remove('hidden');
         if (btn.closest('.mobile-bottom-nav')) btn.classList.add('flex');
@@ -910,8 +910,8 @@ const App = {
     const mobileGrid = document.getElementById('mobileBottomNavGrid');
     if (mobileGrid) {
       mobileGrid.classList.toggle('grid-cols-6', isAuthenticated && admin);
-      mobileGrid.classList.toggle('grid-cols-4', isAuthenticated && !admin);
-      mobileGrid.classList.remove('grid-cols-5', 'grid-cols-3');
+      mobileGrid.classList.toggle('grid-cols-3', isAuthenticated && !admin);
+      mobileGrid.classList.remove('grid-cols-5', 'grid-cols-4');
     }
 
     if (!userDisplay || !this.currentUser) return;
@@ -944,7 +944,7 @@ const App = {
       return;
     }
 
-    if ((tab === 'approvals' || tab === 'accounts') && !this.isAdmin()) {
+    if ((tab === 'areas' || tab === 'approvals' || tab === 'accounts') && !this.isAdmin()) {
       this.showToast('ส่วนนี้เข้าถึงได้เฉพาะ Admin (หัวหน้างาน, เจ้าของพื้นที่, เจ้าหน้าที่ความปลอดภัย SHE) เท่านั้น', 'info');
       tab = 'dashboard';
     }
@@ -1001,12 +1001,20 @@ const App = {
   },
 
   openWorkAreasTab(mainCode = 'ALL') {
+    if (!this.isAdmin()) {
+      this.showToast('ส่วนพื้นที่การทำงานเข้าถึงได้เฉพาะ Admin เท่านั้น', 'info');
+      return;
+    }
     this.activeAreaMainFilter = mainCode || 'ALL';
     this.navigateTo('areas');
   },
 
   renderWorkAreasPage(container) {
-    const admin = this.isAdmin();
+    if (!this.isAdmin()) {
+      this.navigateTo('dashboard');
+      return;
+    }
+    const admin = true;
     const hierarchy = this.getWorkAreaHierarchy();
     const visibleMains = this.activeAreaMainFilter === 'ALL'
       ? hierarchy
@@ -1044,13 +1052,6 @@ const App = {
             </button>
           </div>
         </div>
-
-        ${!admin ? `
-          <div class="bg-blue-50 border border-blue-200 text-blue-800 rounded-xl px-4 py-3 text-xs flex items-center gap-2">
-            <span>ℹ️</span>
-            <span>คุณกำลังดูโครงสร้างพื้นที่การทำงาน (เฉพาะ <strong>Admin</strong> เท่านั้นที่สามารถเพิ่มหรือลบพื้นที่ย่อยได้)</span>
-          </div>
-        ` : ''}
 
         <!-- Main Sections: PD1 & PD2 -->
         <div class="space-y-6">
@@ -1458,7 +1459,8 @@ const App = {
           </div>
         </div>
 
-        <!-- Work Areas Overview (PD1 / PD2) -->
+        ${admin ? `
+        <!-- Work Areas Overview (PD1 / PD2) - Admin Only -->
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <div>
@@ -1466,7 +1468,7 @@ const App = {
               <p class="text-xs text-slate-500">โครงสร้างพื้นที่หลักและพื้นที่ย่อยในสายการผลิต (${this.workAreas.length} พื้นที่ย่อย)</p>
             </div>
             <button onclick="App.openWorkAreasTab('ALL')" class="px-3 py-1.5 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-xl transition self-start sm:self-auto">
-              ${admin ? 'จัดการพื้นที่ย่อย &rarr;' : 'ดูพื้นที่การทำงานทั้งหมด &rarr;'}
+              จัดการพื้นที่ย่อย &rarr;
             </button>
           </div>
 
@@ -1486,7 +1488,7 @@ const App = {
                       <span class="text-xs font-semibold text-slate-600">${mainSubs} พื้นที่ย่อย</span>
                     </div>
                     <button onclick="App.openWorkAreasTab('${escapeHtml(main.code)}')" class="text-[11px] font-bold ${isPd1 ? 'text-amber-700' : 'text-sky-700'} hover:underline">
-                      ${admin ? '+ เพิ่ม/ลบพื้นที่ย่อย' : 'ดูทั้งหมด'} &rarr;
+                      + เพิ่ม/ลบพื้นที่ย่อย &rarr;
                     </button>
                   </div>
 
@@ -1529,6 +1531,7 @@ const App = {
             }).join('')}
           </div>
         </div>
+        ` : ''}
 
         <!-- Equipment Inventory Status Grid -->
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">

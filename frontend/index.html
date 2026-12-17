@@ -71,7 +71,7 @@
           <button data-nav="dashboard" class="px-2.5 lg:px-3.5 py-1.5 rounded-lg text-amber-500 font-bold transition hover:text-white whitespace-nowrap">
             📊 ภาพรวม
           </button>
-          <button data-nav="areas" class="px-2.5 lg:px-3.5 py-1.5 rounded-lg text-slate-400 font-semibold transition hover:text-white whitespace-nowrap">
+          <button data-nav="areas" class="hidden px-2.5 lg:px-3.5 py-1.5 rounded-lg text-slate-400 font-semibold transition hover:text-white whitespace-nowrap">
             🏭 พื้นที่การทำงาน
           </button>
           <button data-nav="request" class="px-2.5 lg:px-3.5 py-1.5 rounded-lg text-slate-400 font-semibold transition hover:text-white whitespace-nowrap">
@@ -113,7 +113,7 @@
   <!-- MOBILE BOTTOM NAVIGATION (Visible on mobile when authenticated) -->
   <!-- ========================================================================= -->
   <nav id="mobileBottomNav" class="mobile-bottom-nav hidden">
-    <div id="mobileBottomNavGrid" class="grid grid-cols-4 h-16 max-w-md mx-auto">
+    <div id="mobileBottomNavGrid" class="grid grid-cols-3 h-16 max-w-md mx-auto">
 
       <!-- Nav 1: Dashboard -->
       <button data-nav="dashboard" class="flex flex-col items-center justify-center text-slate-500 hover:text-amber-500 transition py-1">
@@ -121,8 +121,8 @@
         <span class="text-[10px] font-medium mt-0.5">ภาพรวม</span>
       </button>
 
-      <!-- Nav 2: Work Areas -->
-      <button data-nav="areas" class="flex flex-col items-center justify-center text-slate-500 hover:text-amber-500 transition py-1">
+      <!-- Nav 2: Work Areas (Admin Only) -->
+      <button data-nav="areas" class="hidden flex-col items-center justify-center text-slate-500 hover:text-amber-500 transition py-1">
         <span class="text-lg">🏭</span>
         <span class="text-[10px] font-medium mt-0.5">พื้นที่งาน</span>
       </button>
