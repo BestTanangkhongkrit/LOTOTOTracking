@@ -2133,7 +2133,6 @@ const App = {
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex items-center justify-between gap-3">
           <div>
             <h1 class="text-lg md:text-xl font-bold text-slate-800">บันทึกการยืมกุญแจ LOTOTO</h1>
-            <p class="text-xs text-slate-500 mt-1">กรอกข้อมูลการยืมกุญแจ LOTOTO ทั้ง 4 หัวข้อ พร้อมลงลายมือชื่อผู้ขอยืมและผู้อนุญาต (ระบบบันทึกวันและเวลายืมอัตโนมัติเมื่อส่งแบบบันทึก)</p>
           </div>
           <button onclick="App.navigateTo('dashboard')" class="text-xs text-slate-500 hover:text-slate-800 font-semibold px-3 py-1.5 bg-slate-100 rounded-lg shrink-0">
             &larr; กลับหน้าหลัก
@@ -2199,17 +2198,11 @@ const App = {
             </div>
 
             <div class="space-y-3">
-              <div class="flex items-center justify-between gap-2 flex-wrap">
-                <div class="text-xs text-slate-500">หัวข้อหลัก (PD1 / PD2) และกลุ่มงานเชื่อมโยงอัตโนมัติจากการเลือกพื้นที่รับผิดชอบ — เลือกเฉพาะพื้นที่ย่อย</div>
-                <div id="reqWorkAreaPreview" class="text-[11px] font-bold text-amber-700 hidden"></div>
-              </div>
+              <div id="reqWorkAreaPreview" class="text-[11px] font-bold text-amber-700 hidden"></div>
 
               <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
-                  <div class="flex items-center justify-between mb-1">
-                    <label class="block text-xs font-semibold text-slate-700">หัวข้อหลัก (PD1 / PD2)</label>
-                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">อัตโนมัติ</span>
-                  </div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่หลัก (PD1 / PD2)</label>
                   <input type="hidden" id="reqWorkAreaMain" value="">
                   <div id="reqWorkAreaMainDisplay" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-100 text-slate-400 font-semibold">
                     -- เชื่อมโยงจากพื้นที่รับผิดชอบ --
@@ -2217,13 +2210,10 @@ const App = {
                 </div>
 
                 <div>
-                  <div class="flex items-center justify-between mb-1">
-                    <label class="block text-xs font-semibold text-slate-700">กลุ่มงาน</label>
-                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">อัตโนมัติ</span>
-                  </div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">กลุ่มงาน</label>
                   <input type="hidden" id="reqWorkAreaGroup" value="">
                   <div id="reqWorkAreaGroupDisplay" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-100 text-slate-400 font-semibold">
-                    -- เชื่อมโยงจากหัวข้อหลัก --
+                    -- เชื่อมโยงจากพื้นที่หลัก --
                   </div>
                 </div>
 
@@ -2441,7 +2431,7 @@ const App = {
         groupDisplay.innerText = groupCode;
       } else {
         groupDisplay.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-100 text-slate-400 font-semibold';
-        groupDisplay.innerText = '-- เชื่อมโยงจากหัวข้อหลัก --';
+        groupDisplay.innerText = '-- เชื่อมโยงจากพื้นที่หลัก --';
       }
     }
 
