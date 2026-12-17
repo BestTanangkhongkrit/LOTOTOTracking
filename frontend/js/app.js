@@ -2099,15 +2099,13 @@ const App = {
   },
 
   // --------------------------------------------------------------------------
-  // 2. REQUEST APPROVAL VIEW (หน้าขออนุมัติยืม LOTOTO — 5 หัวข้อ)
+  // 2. REQUEST APPROVAL VIEW (หน้าบันทึกการยืม LOTOTO — 4 หัวข้อ, บันทึกเวลาส่งอัตโนมัติ)
   // --------------------------------------------------------------------------
   renderRequestForm(container, preselectedLototoCode = null) {
     this.selectedPhotoBase64 = null;
     this.selectedPhotoName = null;
     this.selectedPhotoMimeType = null;
 
-    const now = new Date();
-    const nowLocalIso = toLocalDateTimeInputValue(now);
     const admin = this.isAdmin();
 
     const authorizerOptions = this.approvers || [];
@@ -2124,7 +2122,7 @@ const App = {
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex items-center justify-between gap-3">
           <div>
             <h1 class="text-lg md:text-xl font-bold text-slate-800">บันทึกการยืมกุญแจ LOTOTO</h1>
-            <p class="text-xs text-slate-500 mt-1">กรอกข้อมูลการยืมกุญแจ LOTOTO ทั้ง 5 หัวข้อ พร้อมลงลายมือชื่อผู้ขอยืมและผู้อนุญาตเพื่อบันทึกลงระบบ</p>
+            <p class="text-xs text-slate-500 mt-1">กรอกข้อมูลการยืมกุญแจ LOTOTO ทั้ง 4 หัวข้อ พร้อมลงลายมือชื่อผู้ขอยืมและผู้อนุญาต (ระบบบันทึกวันและเวลายืมอัตโนมัติเมื่อส่งแบบบันทึก)</p>
           </div>
           <button onclick="App.navigateTo('dashboard')" class="text-xs text-slate-500 hover:text-slate-800 font-semibold px-3 py-1.5 bg-slate-100 rounded-lg shrink-0">
             &larr; กลับหน้าหลัก
@@ -2294,43 +2292,11 @@ const App = {
             </div>
           </div>
 
-          <!-- หัวข้อที่ 4: วันและเวลา -->
-          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
-            <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <div class="flex items-center gap-2">
-                <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">4</span>
-                <h2 class="font-bold text-slate-800 text-sm md:text-base">วันและเวลา</h2>
-              </div>
-              <span class="text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-full">เชื่อมโยงกับเวลาคืนกุญแจอัตโนมัติ</span>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-              <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">วันและเวลาที่จะทำการยืมกุญแจ <span class="text-red-500">*</span></label>
-                <input type="datetime-local" id="reqStartTime" required value="${nowLocalIso}" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" onchange="App.updateBorrowTimeDisplay()" oninput="App.updateBorrowTimeDisplay()">
-              </div>
-
-              <div class="p-3.5 rounded-xl bg-gradient-to-r from-slate-50 to-sky-50/60 border border-slate-200 text-xs space-y-1">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-slate-500 font-medium">🔑 เวลายืมที่ระบุ:</span>
-                  <strong id="borrowTimeFormattedDisplay" class="text-slate-800">${now.toLocaleString('th-TH')}</strong>
-                </div>
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-slate-500 font-medium">🔄 เวลาคืนกุญแจ:</span>
-                  <span class="text-sky-700 font-semibold">บันทึกตอนนำกุญแจมาคืน</span>
-                </div>
-                <div class="text-[11px] text-slate-500 pt-1 border-t border-slate-200/70">
-                  ระบบจะคำนวณระยะเวลารวมที่นำกุญแจไปใช้งาน (เวลาคืน − เวลายืม) ให้อัตโนมัติในหน้า <strong>รายการ</strong>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- หัวข้อที่ 5: ลายมือชื่อผู้ขอยืม และผู้อนุญาต (บังคับ) -->
+          <!-- หัวข้อที่ 4: ลายมือชื่อผู้ขอยืม และผู้อนุญาต (บังคับ) -->
           <div id="borrowerSignatureSection" class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div class="flex items-center gap-2">
-                <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">5</span>
+                <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">4</span>
                 <h2 class="font-bold text-slate-800 text-sm md:text-base">ลายมือชื่อผู้ขอยืม และผู้อนุญาต <span class="text-red-500">(บังคับ)</span></h2>
               </div>
               <span class="text-[11px] font-semibold text-rose-600 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full">จำเป็นต้องลงนามทั้ง 2 ฝ่าย</span>
@@ -2404,7 +2370,6 @@ const App = {
       this.handleEquipmentSelectChange(preselectedLototoCode);
     }
     this.handleRequestResponsibleAreaChange(initialResponsibleArea);
-    this.updateBorrowTimeDisplay();
   },
 
   buildEquipmentSelectOptionsHtml(selectedCode = null) {
@@ -2416,16 +2381,6 @@ const App = {
         </option>
       `)
     ].join('');
-  },
-
-  updateBorrowTimeDisplay() {
-    const startInput = document.getElementById('reqStartTime');
-    const display = document.getElementById('borrowTimeFormattedDisplay');
-    if (!startInput || !display || !startInput.value) return;
-    const d = new Date(startInput.value);
-    if (!Number.isNaN(d.getTime())) {
-      display.innerText = d.toLocaleString('th-TH');
-    }
   },
 
   handleAuthorizerChange() {
@@ -2871,12 +2826,6 @@ const App = {
   async handleRequestSubmit(e) {
     e.preventDefault();
 
-    const startVal = document.getElementById('reqStartTime')?.value;
-    if (!startVal || Number.isNaN(new Date(startVal).getTime())) {
-      this.showToast('กรุณาระบุวันและเวลาที่จะทำการยืมกุญแจให้ถูกต้อง', 'info');
-      return;
-    }
-
     const selectedRespArea = document.getElementById('reqArea')?.value || '';
     if (!selectedRespArea) {
       this.showToast('กรุณาเลือกพื้นที่รับผิดชอบก่อนบันทึก', 'info');
@@ -2943,7 +2892,6 @@ const App = {
       const authorizerSignature = SignaturePadManager.getDataUrl('authorizerSignatureCanvas');
       const authorizerUser = this.approvers.find(u => u.id === authorizerId) || null;
       const authorizerComment = document.getElementById('reqAuthorizerComment')?.value || '';
-      const startIso = new Date(startVal).toISOString();
       const nowIso = new Date().toISOString();
 
       const payload = {
@@ -2958,7 +2906,6 @@ const App = {
         work_area_group: workAreaGroup || null,
         work_description: desc,
         energy_types: [],
-        start_time: startIso,
         photo_name: this.selectedPhotoName,
         photo_mime_type: this.selectedPhotoMimeType,
         photo_base64: this.selectedPhotoBase64,

@@ -1202,7 +1202,8 @@ function createApp({ config, db, storage }) {
       const energyTypes = Array.isArray(body.energy_types)
         ? body.energy_types.map(e => sanitizeText(e, 50)).filter(Boolean)
         : [];
-      const startTime = body.start_time;
+      const rawStartTime = body.start_time;
+      const hasExplicitStartTime = rawStartTime !== undefined && rawStartTime !== null && String(rawStartTime).trim() !== '';
       const expectedEndTime = body.expected_end_time;
       const borrowerSignature = body.borrower_signature;
 
@@ -1212,12 +1213,13 @@ function createApp({ config, db, storage }) {
           message: 'กรุณากรอกเครื่องจักร รหัสกุญแจ LOTOTO และเหตุผล/ลักษณะงานซ่อมบำรุงให้ครบถ้วน'
         });
       }
-      if (!isValidIsoDate(startTime)) {
+      if (hasExplicitStartTime && !isValidIsoDate(rawStartTime)) {
         return res.status(400).json({
           success: false,
           message: 'รูปแบบวันและเวลาที่จะทำการยืมไม่ถูกต้อง'
         });
       }
+      const startTime = hasExplicitStartTime ? rawStartTime : new Date().toISOString();
       const resolvedExpectedEndTime = expectedEndTime || startTime;
       if (!isValidIsoDate(resolvedExpectedEndTime)) {
         return res.status(400).json({

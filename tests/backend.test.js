@@ -1478,3 +1478,50 @@ test('Managed Responsible Areas API defaults to PD1 Mix & PD1 Pack with Admin ad
   });
   assert.equal(delAgain.status, 404);
 });
+
+test('POST /api/requests auto-records submission timestamp when start_time is omitted', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => server.close());
+
+  const adminSetup = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'autots_admin',
+      password: 'StrongPassword123',
+      name: 'Auto Timestamp Admin',
+      position: 'ช่างซ่อมบำรุง',
+      responsible_area: 'PD1 Pack'
+    }
+  });
+  assert.equal(adminSetup.status, 201);
+  const adminToken = adminSetup.data.token;
+  const adminId = adminSetup.data.user.id;
+
+  await jsonFetch(`${baseUrl}/api/equipment`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { lototo_code: 'LOTO-AUTO-TS', name: 'Lock Auto TS', category: 'Padlock', storage_location: 'PD1 Pack' }
+  });
+
+  const beforeMs = Date.now();
+  const borrowRes = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      lototo_code: 'LOTO-AUTO-TS',
+      target_machine_tag: 'LINE-1',
+      work_area_group: 'PD1 Pack',
+      work_description: 'Auto timestamp borrow test',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      approval_status: 'APPROVED',
+      approver_id: adminId,
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  const afterMs = Date.now();
+
+  assert.equal(borrowRes.status, 201);
+  assert.ok(borrowRes.data.request.start_time);
+  const recordedMs = new Date(borrowRes.data.request.start_time).getTime();
+  assert.ok(recordedMs >= beforeMs - 1000 && recordedMs <= afterMs + 1000);
+});
