@@ -241,6 +241,32 @@ const ApiClient = {
     });
   },
 
+  async getChecklistItems() {
+    const data = await this.request('/checklist-items');
+    if (!data.success) return [];
+    return data.items || [];
+  },
+
+  async createChecklistItem(label) {
+    return this.request('/checklist-items', {
+      method: 'POST',
+      body: { label }
+    });
+  },
+
+  async updateChecklistItem(id, label) {
+    return this.request(`/checklist-items/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: { label }
+    });
+  },
+
+  async deleteChecklistItem(id) {
+    return this.request(`/checklist-items/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+  },
+
   async getRequests() {
     const data = await this.request('/requests');
     if (!data.success) throw new Error(data.message || 'ไม่สามารถโหลดรายการคำขอได้');
@@ -256,6 +282,12 @@ const ApiClient = {
     return this.request('/requests', {
       method: 'POST',
       body: payload
+    });
+  },
+
+  async deleteRequest(requestId) {
+    return this.request(`/requests/${encodeURIComponent(requestId)}`, {
+      method: 'DELETE'
     });
   },
 

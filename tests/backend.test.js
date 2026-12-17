@@ -46,6 +46,13 @@ class InMemorySqlDbDouble {
       { id: 'RA-DEFAULT-1', name: 'PD1 Mix', main_area: 'PD1', sub_group: 'PD1 Mix', created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
       { id: 'RA-DEFAULT-2', name: 'PD1 Pack', main_area: 'PD1', sub_group: 'PD1 Pack', created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }
     ];
+    this.checklistItems = [
+      { id: 'verify_work_completed_and_tools_cleared', label: 'งานซ่อมบำรุงเสร็จสมบูรณ์ เก็บเครื่องมือและวัสดุออกจากพื้นที่เครื่องจักรครบถ้วน', sort_order: 1, created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+      { id: 'verify_personnel_safe_and_guards_restored', label: 'ตรวจสอบความปลอดภัยพื้นที่ ไม่มีผู้ปฏิบัติงานในจุดอันตราย และติดตั้งฝาครอบ/การ์ดกลับครบแล้ว', sort_order: 2, created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+      { id: 'verify_affected_notified_before_unlock', label: 'แจ้งหัวหน้างาน/เจ้าของพื้นที่และผู้เกี่ยวข้องทุกคนก่อนปลดล็อกและจ่ายพลังงานกลับ', sort_order: 3, created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+      { id: 'verify_lock_tag_removed_and_key_returned', label: 'ปลดแม่กุญแจและป้ายเตือนออกจากจุดล็อกแล้ว พร้อมส่งคืนแม่กุญแจและลูกกุญแจครบถ้วนตรงรหัส', sort_order: 4, created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+      { id: 'verify_equipment_stored_ready', label: 'ตรวจสภาพอุปกรณ์ LOTOTO ไม่ชำรุด และจัดเก็บกลับเข้าตู้สถานีในสถานะพร้อมใช้งาน', sort_order: 5, created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }
+    ];
     this.requests = [];
     this.history = [];
   }
@@ -270,6 +277,59 @@ class InMemorySqlDbDouble {
     const idx = this.responsibleAreas.findIndex(a => a.id === id);
     if (idx === -1) return null;
     const [removed] = this.responsibleAreas.splice(idx, 1);
+    return { ...removed };
+  }
+
+  async listChecklistItems() {
+    return [...this.checklistItems].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  }
+
+  async findChecklistItemById(id) {
+    const found = this.checklistItems.find(i => i.id === id);
+    return found ? { ...found } : null;
+  }
+
+  async createChecklistItem(itemObj) {
+    const now = new Date().toISOString();
+    const maxOrder = this.checklistItems.reduce((m, i) => Math.max(m, i.sort_order || 0), 0);
+    const record = {
+      ...itemObj,
+      sort_order: itemObj.sort_order !== undefined ? itemObj.sort_order : maxOrder + 1,
+      created_at: now,
+      updated_at: now
+    };
+    this.checklistItems.push(record);
+    return { ...record };
+  }
+
+  async updateChecklistItem(id, label) {
+    const idx = this.checklistItems.findIndex(i => i.id === id);
+    if (idx === -1) return null;
+    this.checklistItems[idx] = { ...this.checklistItems[idx], label, updated_at: new Date().toISOString() };
+    return { ...this.checklistItems[idx] };
+  }
+
+  async deleteChecklistItem(id) {
+    const idx = this.checklistItems.findIndex(i => i.id === id);
+    if (idx === -1) return null;
+    const [removed] = this.checklistItems.splice(idx, 1);
+    return { ...removed };
+  }
+
+  async deleteRequestWithTransaction(id) {
+    const idx = this.requests.findIndex(r => r.id === id);
+    if (idx === -1) return null;
+    const [removed] = this.requests.splice(idx, 1);
+    const now = new Date().toISOString();
+    for (const eq of this.equipment) {
+      if (eq.current_request_id === id) {
+        eq.equipment_status = 'AVAILABLE';
+        eq.current_borrower_id = null;
+        eq.current_request_id = null;
+        eq.updated_at = now;
+      }
+    }
+    this.history = this.history.filter(h => h.request_id !== id);
     return { ...removed };
   }
 
@@ -1543,4 +1603,143 @@ test('POST /api/requests auto-records submission timestamp when start_time is om
   assert.ok(borrowRes.data.request.start_time);
   const recordedMs = new Date(borrowRes.data.request.start_time).getTime();
   assert.ok(recordedMs >= beforeMs - 1000 && recordedMs <= afterMs + 1000);
+});
+
+test('Admin can manage return checklist items (CRUD) and delete recorded borrow jobs & history', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => server.close());
+
+  const adminSetup = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'chk_admin',
+      password: 'StrongPassword123',
+      name: 'Checklist Admin',
+      position: 'ช่างซ่อมบำรุง',
+      responsible_area: 'PD1 Pack'
+    }
+  });
+  assert.equal(adminSetup.status, 201);
+  const adminToken = adminSetup.data.token;
+  const adminId = adminSetup.data.user.id;
+
+  const opReg = await jsonFetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    body: {
+      username: 'chk_operator',
+      password: 'OperatorPassword123',
+      name: 'Checklist Operator',
+      position: 'พนักงานคุมเครื่อง'
+    }
+  });
+  assert.equal(opReg.status, 201);
+  const opToken = opReg.data.token;
+
+  // 1. Both Operator and Admin can read checklist items
+  const listRes = await jsonFetch(`${baseUrl}/api/checklist-items`, {
+    headers: { Authorization: `Bearer ${opToken}` }
+  });
+  assert.equal(listRes.status, 200);
+  assert.equal(listRes.data.items.length, 5);
+
+  // 2. Operator cannot add/edit/delete checklist items (403)
+  const opAdd = await jsonFetch(`${baseUrl}/api/checklist-items`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${opToken}` },
+    body: { label: 'Unauthorized item' }
+  });
+  assert.equal(opAdd.status, 403);
+
+  // 3. Admin adds & edits a custom return checklist item
+  const addRes = await jsonFetch(`${baseUrl}/api/checklist-items`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { label: 'ตรวจสอบแรงดันลมก่อนเปิดเครื่อง' }
+  });
+  assert.equal(addRes.status, 201);
+  const customItemId = addRes.data.item.id;
+
+  const editRes = await jsonFetch(`${baseUrl}/api/checklist-items/${encodeURIComponent(customItemId)}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { label: 'ตรวจสอบแรงดันลมและระบบไฟก่อนเปิดเครื่อง' }
+  });
+  assert.equal(editRes.status, 200);
+  assert.equal(editRes.data.item.label, 'ตรวจสอบแรงดันลมและระบบไฟก่อนเปิดเครื่อง');
+
+  // 4. Create an active borrowed job and verify live checklist enforcement on RETURN
+  await jsonFetch(`${baseUrl}/api/equipment`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { lototo_code: 'LOTO-CHK-01', name: 'Lock CHK 1', category: 'Padlock', storage_location: 'PD1 Pack' }
+  });
+
+  const borrowRes = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      lototo_code: 'LOTO-CHK-01',
+      target_machine_tag: 'LINE-1',
+      work_area_group: 'PD1 Pack',
+      work_description: 'Checklist & delete verification',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      approval_status: 'APPROVED',
+      approver_id: adminId,
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(borrowRes.status, 201);
+  const reqId = borrowRes.data.request.id;
+
+  // Missing the newly added 6th checklist item fails with 400
+  const incompleteReturn = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      request_id: reqId,
+      action: 'RETURN',
+      return_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      checklist: listRes.data.items.map(i => ({ id: i.id, checked: true }))
+    }
+  });
+  assert.equal(incompleteReturn.status, 400);
+
+  // Admin deletes custom checklist item (200)
+  const delChk = await jsonFetch(`${baseUrl}/api/checklist-items/${encodeURIComponent(customItemId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delChk.status, 200);
+
+  // 5. Operator cannot delete recorded requests (403)
+  const opDelReq = await jsonFetch(`${baseUrl}/api/requests/${encodeURIComponent(reqId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${opToken}` }
+  });
+  assert.equal(opDelReq.status, 403);
+
+  // 6. Admin deletes active request -> releases equipment back to AVAILABLE & deletes audit history
+  const adminDelReq = await jsonFetch(`${baseUrl}/api/requests/${encodeURIComponent(reqId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(adminDelReq.status, 200);
+
+  const eqList = await jsonFetch(`${baseUrl}/api/equipment`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  const releasedEq = eqList.data.equipment.find(e => e.lototo_code === 'LOTO-CHK-01');
+  assert.equal(releasedEq.equipment_status, 'AVAILABLE');
+  assert.equal(releasedEq.current_request_id, null);
+
+  const histAfterDel = await jsonFetch(`${baseUrl}/api/requests/${encodeURIComponent(reqId)}/history`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(histAfterDel.data.history.length, 0);
+
+  const delAgain = await jsonFetch(`${baseUrl}/api/requests/${encodeURIComponent(reqId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delAgain.status, 404);
 });

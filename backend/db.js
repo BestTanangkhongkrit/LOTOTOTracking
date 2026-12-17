@@ -170,6 +170,19 @@ function mapResponsibleAreaRow(row) {
   };
 }
 
+function mapChecklistItemRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    label: row.label,
+    sort_order: Number(row.sort_order || 0),
+    created_by: row.created_by || null,
+    created_by_name: row.created_by_name || null,
+    created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
+    updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null
+  };
+}
+
 class DatabaseService {
   constructor(sqlConfig) {
     this.sqlConfig = sqlConfig;
@@ -729,6 +742,132 @@ class DatabaseService {
       .query('DELETE FROM dbo.ResponsibleAreas WHERE id = @id');
     if (!res.rowsAffected[0]) return null;
     return existing;
+  }
+
+  async listChecklistItems() {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .query(`
+        SELECT *
+        FROM dbo.ReturnChecklistItems
+        ORDER BY sort_order ASC, created_at ASC
+      `);
+    return res.recordset.map(mapChecklistItemRow);
+  }
+
+  async findChecklistItemById(id) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .query('SELECT * FROM dbo.ReturnChecklistItems WHERE id = @id');
+    return mapChecklistItemRow(res.recordset[0]);
+  }
+
+  async createChecklistItem(itemObj) {
+    const pool = await this.getPool();
+    const now = new Date();
+    const maxRes = await pool
+      .request()
+      .query('SELECT ISNULL(MAX(sort_order), 0) AS max_order FROM dbo.ReturnChecklistItems');
+    const nextOrder = itemObj.sort_order !== undefined && itemObj.sort_order !== null
+      ? Number(itemObj.sort_order)
+      : Number(maxRes.recordset[0]?.max_order || 0) + 1;
+
+    await pool
+      .request()
+      .input('id', sql.NVarChar(50), itemObj.id)
+      .input('label', sql.NVarChar(500), itemObj.label)
+      .input('sort_order', sql.Int, nextOrder)
+      .input('created_by', sql.NVarChar(50), itemObj.created_by || null)
+      .input('created_by_name', sql.NVarChar(100), itemObj.created_by_name || null)
+      .input('now', sql.DateTime2, now)
+      .query(`
+        INSERT INTO dbo.ReturnChecklistItems (
+          id, label, sort_order, created_by, created_by_name, created_at, updated_at
+        ) VALUES (
+          @id, @label, @sort_order, @created_by, @created_by_name, @now, @now
+        )
+      `);
+    return this.findChecklistItemById(itemObj.id);
+  }
+
+  async updateChecklistItem(id, label) {
+    const pool = await this.getPool();
+    const now = new Date();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .input('label', sql.NVarChar(500), label)
+      .input('now', sql.DateTime2, now)
+      .query(`
+        UPDATE dbo.ReturnChecklistItems
+        SET label = @label,
+            updated_at = @now
+        WHERE id = @id
+      `);
+    if (!res.rowsAffected[0]) return null;
+    return this.findChecklistItemById(id);
+  }
+
+  async deleteChecklistItem(id) {
+    const existing = await this.findChecklistItemById(id);
+    if (!existing) return null;
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .query('DELETE FROM dbo.ReturnChecklistItems WHERE id = @id');
+    if (!res.rowsAffected[0]) return null;
+    return existing;
+  }
+
+  async deleteRequestWithTransaction(id) {
+    const pool = await this.getPool();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+
+    try {
+      const existingRes = await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), id)
+        .query('SELECT * FROM dbo.ApprovalRequests WHERE id = @id');
+      const existing = mapRequestRow(existingRes.recordset[0]);
+      if (!existing) {
+        await transaction.rollback();
+        return null;
+      }
+
+      const now = new Date();
+      // Release equipment back to AVAILABLE if this request currently holds it
+      await new sql.Request(transaction)
+        .input('request_id', sql.NVarChar(50), id)
+        .input('now', sql.DateTime2, now)
+        .query(`
+          UPDATE dbo.LototoEquipment
+          SET equipment_status = 'AVAILABLE',
+              current_borrower_id = NULL,
+              current_request_id = NULL,
+              updated_at = @now
+          WHERE current_request_id = @request_id
+        `);
+
+      // Delete child audit history rows first (FK constraint)
+      await new sql.Request(transaction)
+        .input('request_id', sql.NVarChar(50), id)
+        .query('DELETE FROM dbo.ApprovalHistory WHERE request_id = @request_id');
+
+      // Delete request row
+      await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), id)
+        .query('DELETE FROM dbo.ApprovalRequests WHERE id = @id');
+
+      await transaction.commit();
+      return existing;
+    } catch (err) {
+      try { await transaction.rollback(); } catch (_) {}
+      throw err;
+    }
   }
 
   async listRequests() {

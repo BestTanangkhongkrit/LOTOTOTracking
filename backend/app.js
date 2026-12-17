@@ -192,12 +192,17 @@ const RETURN_KEY_CHECKLIST = [
   }
 ];
 
-function normalizeActionChecklist(action, rawChecklist, actorName) {
+function normalizeActionChecklist(action, rawChecklist, actorName, customReturnTemplate = null) {
   if (rawChecklist === undefined || rawChecklist === null) {
     return { valid: true, items: null };
   }
 
-  const template = action === 'RETURN' ? RETURN_KEY_CHECKLIST : BORROW_KEY_CHECKLIST;
+  const template = action === 'RETURN'
+    ? (Array.isArray(customReturnTemplate) ? customReturnTemplate : RETURN_KEY_CHECKLIST)
+    : BORROW_KEY_CHECKLIST;
+  if (template.length === 0) {
+    return { valid: true, items: [] };
+  }
   const checkedMap = new Map();
 
   if (Array.isArray(rawChecklist)) {
@@ -1157,6 +1162,121 @@ function createApp({ config, db, storage }) {
     })
   );
 
+  // 9.8 Managed Return Checklist Items (Admin Add / Edit / Delete)
+  app.get(
+    '/api/checklist-items',
+    ensureAuthAndDbReady,
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const items = await db.listChecklistItems();
+      res.json({
+        success: true,
+        items: items.map(item => ({
+          id: item.id,
+          label: item.label,
+          sort_order: item.sort_order,
+          created_at: item.created_at
+        }))
+      });
+    })
+  );
+
+  app.post(
+    '/api/checklist-items',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const label = sanitizeText(req.body.label, 500);
+      if (!label) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณาระบุข้อความรายการเช็คลิสต์'
+        });
+      }
+
+      const created = await db.createChecklistItem({
+        id: `CHK-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        label,
+        created_by: req.user.id,
+        created_by_name: req.user.name
+      });
+
+      return res.status(201).json({
+        success: true,
+        item: created,
+        message: 'เพิ่มรายการเช็คลิสต์คืนกุญแจสำเร็จ'
+      });
+    })
+  );
+
+  app.put(
+    '/api/checklist-items/:id',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = sanitizeText(req.params.id, 50);
+      const label = sanitizeText(req.body.label, 500);
+      if (!id) {
+        return res.status(400).json({
+          success: false,
+          message: 'รหัสรายการเช็คลิสต์ไม่ถูกต้อง'
+        });
+      }
+      if (!label) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณาระบุข้อความรายการเช็คลิสต์'
+        });
+      }
+
+      const updated = await db.updateChecklistItem(id, label);
+      if (!updated) {
+        return res.status(404).json({
+          success: false,
+          message: 'ไม่พบรายการเช็คลิสต์ที่ต้องการแก้ไข'
+        });
+      }
+
+      return res.json({
+        success: true,
+        item: updated,
+        message: 'แก้ไขรายการเช็คลิสต์เรียบร้อยแล้ว'
+      });
+    })
+  );
+
+  app.delete(
+    '/api/checklist-items/:id',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = sanitizeText(req.params.id, 50);
+      if (!id) {
+        return res.status(400).json({
+          success: false,
+          message: 'รหัสรายการเช็คลิสต์ไม่ถูกต้อง'
+        });
+      }
+
+      const deleted = await db.deleteChecklistItem(id);
+      if (!deleted) {
+        return res.status(404).json({
+          success: false,
+          message: 'ไม่พบรายการเช็คลิสต์ที่ต้องการลบ'
+        });
+      }
+
+      return res.json({
+        success: true,
+        deleted,
+        message: 'ลบรายการเช็คลิสต์เรียบร้อยแล้ว'
+      });
+    })
+  );
+
   // 10. Approval Requests
   app.get(
     '/api/requests',
@@ -1481,7 +1601,8 @@ function createApp({ config, db, storage }) {
         });
       }
 
-      const checklistResult = normalizeActionChecklist(action, req.body.checklist, req.user.name);
+      const returnTemplate = action === 'RETURN' ? await db.listChecklistItems() : null;
+      const checklistResult = normalizeActionChecklist(action, req.body.checklist, req.user.name, returnTemplate);
       if (!checklistResult.valid) {
         return res.status(400).json({
           success: false,
@@ -1590,6 +1711,37 @@ function createApp({ config, db, storage }) {
         request: enrichRequestPhoto(updated),
         duration: returnDurationCalc || undefined,
         message: msgMap[action]
+      });
+    })
+  );
+
+  // 11.5 Delete Request & Audit History (Admin Only)
+  app.delete(
+    '/api/requests/:id',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = sanitizeText(req.params.id, 50);
+      if (!id) {
+        return res.status(400).json({
+          success: false,
+          message: 'รหัสรายการไม่ถูกต้อง'
+        });
+      }
+
+      const deleted = await db.deleteRequestWithTransaction(id);
+      if (!deleted) {
+        return res.status(404).json({
+          success: false,
+          message: 'ไม่พบรายการที่ต้องการลบ'
+        });
+      }
+
+      return res.json({
+        success: true,
+        deleted,
+        message: `ลบรายการ "${deleted.request_number}" (${deleted.lototo_code}) และประวัติที่เกี่ยวข้องเรียบร้อยแล้ว`
       });
     })
   );

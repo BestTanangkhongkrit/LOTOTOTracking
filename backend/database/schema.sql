@@ -299,6 +299,32 @@ BEGIN
 END;
 
 -- ------------------------------------------------------------------------------
+-- 8. Table: ReturnChecklistItems (Admin-managed Unlock & Return Key Checklist)
+-- ------------------------------------------------------------------------------
+IF OBJECT_ID('dbo.ReturnChecklistItems', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ReturnChecklistItems (
+        id NVARCHAR(50) PRIMARY KEY,
+        label NVARCHAR(500) NOT NULL,
+        sort_order INT NOT NULL DEFAULT 0,
+        created_by NVARCHAR(50) NULL,
+        created_by_name NVARCHAR(100) NULL,
+        created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+        updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+
+    EXEC(N'
+        INSERT INTO dbo.ReturnChecklistItems (id, label, sort_order, created_by_name)
+        VALUES
+            (N''verify_work_completed_and_tools_cleared'', N''งานซ่อมบำรุงเสร็จสมบูรณ์ เก็บเครื่องมือและวัสดุออกจากพื้นที่เครื่องจักรครบถ้วน'', 1, N''System''),
+            (N''verify_personnel_safe_and_guards_restored'', N''ตรวจสอบความปลอดภัยพื้นที่ ไม่มีผู้ปฏิบัติงานในจุดอันตราย และติดตั้งฝาครอบ/การ์ดกลับครบแล้ว'', 2, N''System''),
+            (N''verify_affected_notified_before_unlock'', N''แจ้งหัวหน้างาน/เจ้าของพื้นที่และผู้เกี่ยวข้องทุกคนก่อนปลดล็อกและจ่ายพลังงานกลับ'', 3, N''System''),
+            (N''verify_lock_tag_removed_and_key_returned'', N''ปลดแม่กุญแจและป้ายเตือนออกจากจุดล็อกแล้ว พร้อมส่งคืนแม่กุญแจและลูกกุญแจครบถ้วนตรงรหัส'', 4, N''System''),
+            (N''verify_equipment_stored_ready'', N''ตรวจสภาพอุปกรณ์ LOTOTO ไม่ชำรุด และจัดเก็บกลับเข้าตู้สถานีในสถานะพร้อมใช้งาน'', 5, N''System'');
+    ');
+END;
+
+-- ------------------------------------------------------------------------------
 -- Indexes
 -- ------------------------------------------------------------------------------
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Users_Username' AND object_id = OBJECT_ID('dbo.Users'))
