@@ -55,7 +55,8 @@ function extractBaseKeyCode(rawLabel) {
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .toUpperCase();
+    .toUpperCase()
+    .replace(/^([A-Z])\s*(\d+)$/, '$1 $2');
 }
 
 function splitKeyInputList(rawText) {

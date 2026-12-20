@@ -650,3 +650,178 @@ BEGIN
     VALUES (N''20261220_seed_line_ice_machines'');
 END;
 ');
+
+-- ------------------------------------------------------------------------------
+-- One-time Data Migration: Seed Line 1 (PD1 Pack) Machines, Positions & Keys
+-- ------------------------------------------------------------------------------
+EXEC(N'
+IF NOT EXISTS (SELECT 1 FROM dbo.SchemaMigrations WHERE migration_key = N''20261220_seed_line_1_machines'')
+BEGIN
+    DECLARE @line1Id NVARCHAR(50) = NULL;
+    DECLARE @line1Name NVARCHAR(120) = N''LINE 1'';
+
+    SELECT TOP 1
+        @line1Id = id,
+        @line1Name = name
+    FROM dbo.WorkAreas
+    WHERE sub_group = N''PD1 Pack''
+      AND UPPER(REPLACE(LTRIM(RTRIM(name)), N'' '', N'''')) = N''LINE1'';
+
+    IF @line1Id IS NULL
+    BEGIN
+        SET @line1Id = N''WA-DEFAULT-LINE-1'';
+        SET @line1Name = N''LINE 1'';
+        INSERT INTO dbo.WorkAreas (id, main_area, sub_group, name, description, created_by_name)
+        VALUES (@line1Id, N''PD1'', N''PD1 Pack'', @line1Name, N''สายการผลิต Line 1 ในกลุ่มงาน PD1 Pack'', N''System'');
+    END;
+
+    -- Seed Line 1 electric keys (สีฟ้า) into LototoEquipment if not already present
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 49'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E49'', N''E 49'', N''กุญแจไฟฟ้า E 49 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Topack'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 82'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E82'', N''E 82'', N''กุญแจไฟฟ้า E 82 (สีฟ้า - Main Power)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Topack Main Power'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 192'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E192'', N''E 192'', N''กุญแจไฟฟ้า E 192 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Vertical Lift'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 193'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E193'', N''E 193'', N''กุญแจไฟฟ้า E 193 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Vertical Lift'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 194'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E194'', N''E 194'', N''กุญแจไฟฟ้า E 194 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Vertical Lift'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 196'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E196'', N''E 196'', N''กุญแจไฟฟ้า E 196 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Weight checker'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 198'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E198'', N''E 198'', N''กุญแจไฟฟ้า E 198 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Case Sealer'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 199'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E199'', N''E 199'', N''กุญแจไฟฟ้า E 199 (สีฟ้า - Main Power)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Main Power'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 273'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E273'', N''E 273'', N''กุญแจไฟฟ้า E 273 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Weight checker'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 284'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E284'', N''E 284'', N''กุญแจไฟฟ้า E 284 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Overhead Conveyor'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 294'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E294'', N''E 294'', N''กุญแจไฟฟ้า E 294 (สีฟ้า - Main Power)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Overhead Conveyor Main Power'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 301'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E301'', N''E 301'', N''กุญแจไฟฟ้า E 301 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Doody'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 302'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E302'', N''E 302'', N''กุญแจไฟฟ้า E 302 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Doody'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 321'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-E321'', N''E 321'', N''กุญแจไฟฟ้า E 321 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Doody'');
+
+    -- Seed Line 1 pneumatic keys (สีเหลือง) into LototoEquipment if not already present
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''V 39'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-V39'', N''V 39'', N''กุญแจลม V 39 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Topack'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''V 41'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-V41'', N''V 41'', N''กุญแจลม V 41 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Topack'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''V 66'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-V66'', N''V 66'', N''กุญแจลม V 66 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Doody'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''V 102'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINE1-V102'', N''V 102'', N''กุญแจลม V 102 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''PD1 Pack / LINE 1'', N''AVAILABLE'', N''Line 1 - Doody'');
+
+    -- 1. Weight checker Line 1
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Pack'' AND work_area_sub = @line1Name AND name = N''Weight checker Line 1'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-LINE1-1'', N''Weight checker Line 1'', @line1Id, N''PD1'', N''PD1 Pack'', @line1Name, N''เครื่องตรวจสอบน้ำหนัก Line 1'', 1, N''System'');
+
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order)
+        VALUES
+            (N''MPM-LINE1-1-M'', N''MCH-LINE1-1'', N''ช่างซ่อมบำรุง'', N''["E 199 (Main Power)","E 273","E 196"]'', N''[]'', N''[]'', 1),
+            (N''MPM-LINE1-1-O'', N''MCH-LINE1-1'', N''พนักงานคุมเครื่อง'', N''["E 273","E 196"]'', N''[]'', N''[]'', 2);
+    END;
+
+    -- 2. Doody Line 1
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Pack'' AND work_area_sub = @line1Name AND name = N''Doody Line 1'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-LINE1-2'', N''Doody Line 1'', @line1Id, N''PD1'', N''PD1 Pack'', @line1Name, N''เครื่อง Doody Line 1'', 2, N''System'');
+
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order)
+        VALUES
+            (N''MPM-LINE1-2-M'', N''MCH-LINE1-2'', N''ช่างซ่อมบำรุง'', N''["E 321","E 301","E 302"]'', N''["V 66","V 102"]'', N''[]'', 1),
+            (N''MPM-LINE1-2-O'', N''MCH-LINE1-2'', N''พนักงานคุมเครื่อง'', N''["E 301","E 302"]'', N''["V 102"]'', N''[]'', 2);
+    END;
+
+    -- 3. Vertical Lift Line 1
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Pack'' AND work_area_sub = @line1Name AND name = N''Vertical Lift Line 1'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-LINE1-3'', N''Vertical Lift Line 1'', @line1Id, N''PD1'', N''PD1 Pack'', @line1Name, N''เครื่องลิฟต์ลำเลียงแนวตั้ง Line 1'', 3, N''System'');
+
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order)
+        VALUES
+            (N''MPM-LINE1-3-M'', N''MCH-LINE1-3'', N''ช่างซ่อมบำรุง'', N''["E 199 (Main Power)","E 192","E 193","E 194"]'', N''[]'', N''[]'', 1),
+            (N''MPM-LINE1-3-O'', N''MCH-LINE1-3'', N''พนักงานคุมเครื่อง'', N''["E 192","E 193","E 194"]'', N''[]'', N''[]'', 2);
+    END;
+
+    -- 4. Line 1 Topack
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Pack'' AND work_area_sub = @line1Name AND name = N''Line 1 Topack'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-LINE1-4'', N''Line 1 Topack'', @line1Id, N''PD1'', N''PD1 Pack'', @line1Name, N''เครื่องบรรจุ Topack Line 1'', 4, N''System'');
+
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order)
+        VALUES
+            (N''MPM-LINE1-4-M'', N''MCH-LINE1-4'', N''ช่างซ่อมบำรุง'', N''["E 82 (Main Power)","E 49"]'', N''["V 39","V 41"]'', N''[]'', 1),
+            (N''MPM-LINE1-4-O'', N''MCH-LINE1-4'', N''พนักงานคุมเครื่อง'', N''["E 49"]'', N''["V 41"]'', N''[]'', 2);
+    END;
+
+    -- 5. Overhead Conveyor Line 1
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Pack'' AND work_area_sub = @line1Name AND name = N''Overhead Conveyor Line 1'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-LINE1-5'', N''Overhead Conveyor Line 1'', @line1Id, N''PD1'', N''PD1 Pack'', @line1Name, N''สายพานลำเลียงด้านบน Line 1'', 5, N''System'');
+
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order)
+        VALUES
+            (N''MPM-LINE1-5-M'', N''MCH-LINE1-5'', N''ช่างซ่อมบำรุง'', N''["E 294 (Main Power)","E 284"]'', N''[]'', N''[]'', 1),
+            (N''MPM-LINE1-5-O'', N''MCH-LINE1-5'', N''พนักงานคุมเครื่อง'', N''["E 284"]'', N''[]'', N''[]'', 2);
+    END;
+
+    -- 6. Case Sealer Line 1
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Pack'' AND work_area_sub = @line1Name AND name = N''Case Sealer Line 1'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-LINE1-6'', N''Case Sealer Line 1'', @line1Id, N''PD1'', N''PD1 Pack'', @line1Name, N''เครื่องปิดกล่อง Line 1'', 6, N''System'');
+
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order)
+        VALUES
+            (N''MPM-LINE1-6-M'', N''MCH-LINE1-6'', N''ช่างซ่อมบำรุง'', N''["E 199 (Main Power)","E 198"]'', N''[]'', N''[]'', 1),
+            (N''MPM-LINE1-6-O'', N''MCH-LINE1-6'', N''พนักงานคุมเครื่อง'', N''["E 198"]'', N''[]'', N''[]'', 2);
+    END;
+
+    INSERT INTO dbo.SchemaMigrations (migration_key)
+    VALUES (N''20261220_seed_line_1_machines'');
+END;
+');

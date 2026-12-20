@@ -262,7 +262,8 @@ function extractBaseKeyCode(rawLabel) {
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .toUpperCase();
+    .toUpperCase()
+    .replace(/^([A-Z])\s*(\d+)$/, '$1 $2');
   return cleaned.slice(0, 50);
 }
 
