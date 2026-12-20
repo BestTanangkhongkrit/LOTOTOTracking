@@ -57,9 +57,13 @@ BEGIN
         name NVARCHAR(100) NOT NULL,
         position NVARCHAR(100) NOT NULL,
         responsible_area NVARCHAR(100) NOT NULL,
-        lototo_code NVARCHAR(50) NOT NULL,
-        equipment_name NVARCHAR(120) NOT NULL,
+        lototo_code NVARCHAR(255) NOT NULL,
+        equipment_name NVARCHAR(500) NOT NULL,
         target_machine_tag NVARCHAR(100) NOT NULL,
+        machine_id NVARCHAR(50) NULL,
+        machine_position NVARCHAR(100) NULL,
+        lototo_codes_json NVARCHAR(MAX) NULL,
+        accessories NVARCHAR(500) NULL,
         work_area_id NVARCHAR(50) NULL,
         work_area_main NVARCHAR(20) NULL,
         work_area_group NVARCHAR(50) NULL,
@@ -169,6 +173,42 @@ END;
 IF COL_LENGTH('dbo.ApprovalRequests', 'return_azure_blob_blobname') IS NULL
 BEGIN
     ALTER TABLE dbo.ApprovalRequests ADD return_azure_blob_blobname NVARCHAR(255) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'machine_id') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD machine_id NVARCHAR(50) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'machine_position') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD machine_position NVARCHAR(100) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'lototo_codes_json') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD lototo_codes_json NVARCHAR(MAX) NULL;
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'accessories') IS NULL
+BEGIN
+    ALTER TABLE dbo.ApprovalRequests ADD accessories NVARCHAR(500) NULL;
+END;
+
+-- Widen lototo_code & equipment_name on existing deployments to support multi-key machine lockouts
+IF COL_LENGTH('dbo.ApprovalRequests', 'lototo_code') IS NOT NULL
+   AND COL_LENGTH('dbo.ApprovalRequests', 'lototo_code') < 510
+BEGIN
+    IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Requests_LototoCode' AND object_id = OBJECT_ID('dbo.ApprovalRequests'))
+        EXEC(N'DROP INDEX IX_Requests_LototoCode ON dbo.ApprovalRequests;');
+
+    EXEC(N'ALTER TABLE dbo.ApprovalRequests ALTER COLUMN lototo_code NVARCHAR(255) NOT NULL;');
+END;
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'equipment_name') IS NOT NULL
+   AND COL_LENGTH('dbo.ApprovalRequests', 'equipment_name') < 1000
+BEGIN
+    EXEC(N'ALTER TABLE dbo.ApprovalRequests ALTER COLUMN equipment_name NVARCHAR(500) NOT NULL;');
 END;
 
 -- Allow deleting user accounts while preserving historical LOTOTO records
@@ -325,6 +365,45 @@ BEGIN
 END;
 
 -- ------------------------------------------------------------------------------
+-- 9. Table: Machines (Linked to WorkAreas: PD1/PD2 -> Pack/Mix -> Sub-Area)
+-- ------------------------------------------------------------------------------
+IF OBJECT_ID('dbo.Machines', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Machines (
+        id NVARCHAR(50) PRIMARY KEY,
+        name NVARCHAR(150) NOT NULL,
+        work_area_id NVARCHAR(50) NULL,
+        work_area_main NVARCHAR(20) NOT NULL DEFAULT N'PD1',
+        work_area_group NVARCHAR(50) NOT NULL DEFAULT N'PD1 Pack',
+        work_area_sub NVARCHAR(120) NOT NULL,
+        description NVARCHAR(255) NULL,
+        sort_order INT NOT NULL DEFAULT 0,
+        created_by NVARCHAR(50) NULL,
+        created_by_name NVARCHAR(100) NULL,
+        created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+        updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+END;
+
+-- ------------------------------------------------------------------------------
+-- 10. Table: MachinePositionMappings (Machine -> Position -> Keys & Accessories)
+-- ------------------------------------------------------------------------------
+IF OBJECT_ID('dbo.MachinePositionMappings', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.MachinePositionMappings (
+        id NVARCHAR(50) PRIMARY KEY,
+        machine_id NVARCHAR(50) NOT NULL FOREIGN KEY REFERENCES dbo.Machines(id) ON DELETE CASCADE,
+        position_name NVARCHAR(100) NOT NULL,      -- 'ช่างซ่อมบำรุง', 'พนักงานคุมเครื่อง'
+        electric_keys NVARCHAR(MAX) NULL,          -- JSON array of blue electric lock labels
+        pneumatic_keys NVARCHAR(MAX) NULL,         -- JSON array of yellow pneumatic lock labels
+        accessories NVARCHAR(500) NULL,            -- JSON array of accessory labels e.g. ["ป้าย"]
+        sort_order INT NOT NULL DEFAULT 0,
+        created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+        updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+END;
+
+-- ------------------------------------------------------------------------------
 -- Indexes
 -- ------------------------------------------------------------------------------
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Users_Username' AND object_id = OBJECT_ID('dbo.Users'))
@@ -374,6 +453,26 @@ END;
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_ResponsibleAreas_Name' AND object_id = OBJECT_ID('dbo.ResponsibleAreas'))
 BEGIN
     EXEC(N'CREATE UNIQUE INDEX UX_ResponsibleAreas_Name ON dbo.ResponsibleAreas(name)');
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Machines_WorkArea' AND object_id = OBJECT_ID('dbo.Machines'))
+BEGIN
+    EXEC(N'CREATE INDEX IX_Machines_WorkArea ON dbo.Machines(work_area_main, work_area_group, work_area_sub)');
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_Machines_AreaName' AND object_id = OBJECT_ID('dbo.Machines'))
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX UX_Machines_AreaName ON dbo.Machines(work_area_group, work_area_sub, name)');
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_MachinePosMap_Machine' AND object_id = OBJECT_ID('dbo.MachinePositionMappings'))
+BEGIN
+    EXEC(N'CREATE INDEX IX_MachinePosMap_Machine ON dbo.MachinePositionMappings(machine_id, sort_order)');
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_MachinePosMap_MachinePos' AND object_id = OBJECT_ID('dbo.MachinePositionMappings'))
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX UX_MachinePosMap_MachinePos ON dbo.MachinePositionMappings(machine_id, position_name)');
 END;
 
 -- ------------------------------------------------------------------------------
@@ -435,5 +534,119 @@ BEGIN
 
     INSERT INTO dbo.SchemaMigrations (migration_key)
     VALUES (N''20261217_move_tail_line_to_pack_subareas'');
+END;
+');
+
+-- ------------------------------------------------------------------------------
+-- One-time Data Migration: Seed Line Ice (PD1 Pack) Machines, Positions, Keys & Accessories
+-- ------------------------------------------------------------------------------
+EXEC(N'
+IF NOT EXISTS (SELECT 1 FROM dbo.SchemaMigrations WHERE migration_key = N''20261220_seed_line_ice_machines'')
+BEGIN
+    DECLARE @lineIceId NVARCHAR(50) = NULL;
+    DECLARE @lineIceName NVARCHAR(120) = N''LINE ICE'';
+
+    SELECT TOP 1
+        @lineIceId = id,
+        @lineIceName = name
+    FROM dbo.WorkAreas
+    WHERE sub_group = N''PD1 Pack''
+      AND UPPER(REPLACE(LTRIM(RTRIM(name)), N'' '', N'''')) = N''LINEICE'';
+
+    IF @lineIceId IS NULL
+    BEGIN
+        SET @lineIceId = N''WA-DEFAULT-LINE-ICE'';
+        SET @lineIceName = N''LINE ICE'';
+        INSERT INTO dbo.WorkAreas (id, main_area, sub_group, name, description, created_by_name)
+        VALUES (@lineIceId, N''PD1'', N''PD1 Pack'', @lineIceName, N''สายการผลิต Line Ice ในกลุ่มงาน PD1 Pack'', N''System'');
+    END;
+
+    -- Seed Line Ice electric keys (สีฟ้า) into LototoEquipment if not already present
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 184'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINEICE-E184'', N''E 184'', N''กุญแจไฟฟ้า E 184 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE ICE'', N''AVAILABLE'', N''Line Ice - Vertical Lift'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 185'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINEICE-E185'', N''E 185'', N''กุญแจไฟฟ้า E 185 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE ICE'', N''AVAILABLE'', N''Line Ice - Vertical Lift'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 186'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINEICE-E186'', N''E 186'', N''กุญแจไฟฟ้า E 186 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE ICE'', N''AVAILABLE'', N''Line Ice - Vertical Lift'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 188'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINEICE-E188'', N''E 188'', N''กุญแจไฟฟ้า E 188 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE ICE'', N''AVAILABLE'', N''Line Ice - Weight checker'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 190'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINEICE-E190'', N''E 190'', N''กุญแจไฟฟ้า E 190 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE ICE'', N''AVAILABLE'', N''Line Ice - Case Sealer'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 191'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINEICE-E191'', N''E 191'', N''กุญแจไฟฟ้า E 191 (สีฟ้า - Main Power)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE ICE'', N''AVAILABLE'', N''Line Ice - Main Power'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 272'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINEICE-E272'', N''E 272'', N''กุญแจไฟฟ้า E 272 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE ICE'', N''AVAILABLE'', N''Line Ice - Weight checker'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 283'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINEICE-E283'', N''E 283'', N''กุญแจไฟฟ้า E 283 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE ICE'', N''AVAILABLE'', N''Line Ice - Overhead Conveyor'');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.LototoEquipment WHERE UPPER(LTRIM(RTRIM(lototo_code))) = N''E 295'')
+        INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+        VALUES (N''EQ-LINEICE-E295'', N''E 295'', N''กุญแจไฟฟ้า E 295 (สีฟ้า - Main Power)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''PD1 Pack / LINE ICE'', N''AVAILABLE'', N''Line Ice - Overhead Conveyor Main Power'');
+
+    -- 1. Weight checker Line Ice
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Pack'' AND work_area_sub = @lineIceName AND name = N''Weight checker Line Ice'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-LINEICE-1'', N''Weight checker Line Ice'', @lineIceId, N''PD1'', N''PD1 Pack'', @lineIceName, N''เครื่องตรวจสอบน้ำหนัก Line Ice'', 1, N''System'');
+
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order)
+        VALUES
+            (N''MPM-LINEICE-1-M'', N''MCH-LINEICE-1'', N''ช่างซ่อมบำรุง'', N''["E 191 (Main Power)","E 272","E 188"]'', N''[]'', N''["ป้าย"]'', 1),
+            (N''MPM-LINEICE-1-O'', N''MCH-LINEICE-1'', N''พนักงานคุมเครื่อง'', N''["E 272","E 188"]'', N''[]'', N''[]'', 2);
+    END;
+
+    -- 2. Vertical Lift Line Ice
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Pack'' AND work_area_sub = @lineIceName AND name = N''Vertical Lift Line Ice'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-LINEICE-2'', N''Vertical Lift Line Ice'', @lineIceId, N''PD1'', N''PD1 Pack'', @lineIceName, N''เครื่องลิฟต์ลำเลียงแนวตั้ง Line Ice'', 2, N''System'');
+
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order)
+        VALUES
+            (N''MPM-LINEICE-2-M'', N''MCH-LINEICE-2'', N''ช่างซ่อมบำรุง'', N''["E 191 (Main Power)","E 184","E 185","E 186"]'', N''[]'', N''[]'', 1),
+            (N''MPM-LINEICE-2-O'', N''MCH-LINEICE-2'', N''พนักงานคุมเครื่อง'', N''["E 184 (Main Power)","E 185","E 186"]'', N''[]'', N''[]'', 2);
+    END;
+
+    -- 3. Overhead Conveyor Line Ice
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Pack'' AND work_area_sub = @lineIceName AND name = N''Overhead Conveyor Line Ice'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-LINEICE-3'', N''Overhead Conveyor Line Ice'', @lineIceId, N''PD1'', N''PD1 Pack'', @lineIceName, N''สายพานลำเลียงด้านบน Line Ice'', 3, N''System'');
+
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order)
+        VALUES
+            (N''MPM-LINEICE-3-M'', N''MCH-LINEICE-3'', N''ช่างซ่อมบำรุง'', N''["E 295 (Main Power)","E 283"]'', N''[]'', N''[]'', 1),
+            (N''MPM-LINEICE-3-O'', N''MCH-LINEICE-3'', N''พนักงานคุมเครื่อง'', N''["E 283"]'', N''[]'', N''[]'', 2);
+    END;
+
+    -- 4. Case Sealer Line Ice
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Pack'' AND work_area_sub = @lineIceName AND name = N''Case Sealer Line Ice'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-LINEICE-4'', N''Case Sealer Line Ice'', @lineIceId, N''PD1'', N''PD1 Pack'', @lineIceName, N''เครื่องปิดกล่อง Line Ice'', 4, N''System'');
+
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order)
+        VALUES
+            (N''MPM-LINEICE-4-M'', N''MCH-LINEICE-4'', N''ช่างซ่อมบำรุง'', N''["E 191 (Main Power)","E 190"]'', N''[]'', N''[]'', 1),
+            (N''MPM-LINEICE-4-O'', N''MCH-LINEICE-4'', N''พนักงานคุมเครื่อง'', N''["E 190"]'', N''[]'', N''[]'', 2);
+    END;
+
+    INSERT INTO dbo.SchemaMigrations (migration_key)
+    VALUES (N''20261220_seed_line_ice_machines'');
 END;
 ');

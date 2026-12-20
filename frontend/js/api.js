@@ -267,6 +267,32 @@ const ApiClient = {
     });
   },
 
+  async getMachines() {
+    const data = await this.request('/machines');
+    if (!data.success) return [];
+    return data.machines || [];
+  },
+
+  async createMachine(machineData) {
+    return this.request('/machines', {
+      method: 'POST',
+      body: machineData
+    });
+  },
+
+  async updateMachine(id, machineData) {
+    return this.request(`/machines/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: machineData
+    });
+  },
+
+  async deleteMachine(id) {
+    return this.request(`/machines/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+  },
+
   async getRequests() {
     const data = await this.request('/requests');
     if (!data.success) throw new Error(data.message || 'ไม่สามารถโหลดรายการคำขอได้');

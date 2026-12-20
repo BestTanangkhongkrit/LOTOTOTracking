@@ -53,6 +53,7 @@ class InMemorySqlDbDouble {
       { id: 'verify_lock_tag_removed_and_key_returned', label: 'ปลดแม่กุญแจและป้ายเตือนออกจากจุดล็อกแล้ว พร้อมส่งคืนแม่กุญแจและลูกกุญแจครบถ้วนตรงรหัส', sort_order: 4, created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
       { id: 'verify_equipment_stored_ready', label: 'ตรวจสภาพอุปกรณ์ LOTOTO ไม่ชำรุด และจัดเก็บกลับเข้าตู้สถานีในสถานะพร้อมใช้งาน', sort_order: 5, created_by: null, created_by_name: 'System', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }
     ];
+    this.machines = [];
     this.requests = [];
     this.history = [];
   }
@@ -316,6 +317,90 @@ class InMemorySqlDbDouble {
     return { ...removed };
   }
 
+  async listMachines() {
+    return this.machines.map(m => ({
+      ...m,
+      position_mappings: (m.position_mappings || []).map(pm => ({
+        ...pm,
+        electric_keys: [...(pm.electric_keys || [])],
+        pneumatic_keys: [...(pm.pneumatic_keys || [])],
+        accessories: [...(pm.accessories || [])]
+      }))
+    }));
+  }
+
+  async findMachineById(id) {
+    const found = this.machines.find(m => m.id === id);
+    if (!found) return null;
+    return {
+      ...found,
+      position_mappings: (found.position_mappings || []).map(pm => ({
+        ...pm,
+        electric_keys: [...(pm.electric_keys || [])],
+        pneumatic_keys: [...(pm.pneumatic_keys || [])],
+        accessories: [...(pm.accessories || [])]
+      }))
+    };
+  }
+
+  async findMachineByAreaAndName(workAreaGroup, workAreaSub, name) {
+    const found = this.machines.find(
+      m => m.work_area_group === workAreaGroup &&
+           m.work_area_sub.trim().toLowerCase() === String(workAreaSub).trim().toLowerCase() &&
+           m.name.trim().toLowerCase() === String(name).trim().toLowerCase()
+    );
+    return found ? this.findMachineById(found.id) : null;
+  }
+
+  async createMachineWithMappings(machineObj, mappings = []) {
+    const now = new Date().toISOString();
+    const label = [machineObj.work_area_main, machineObj.work_area_group, machineObj.work_area_sub].filter(Boolean).join(' / ');
+    const record = {
+      ...machineObj,
+      work_area_label: label || null,
+      sort_order: machineObj.sort_order !== undefined ? machineObj.sort_order : this.machines.length + 1,
+      position_mappings: mappings.map((m, idx) => ({
+        ...m,
+        machine_id: machineObj.id,
+        sort_order: m.sort_order !== undefined ? m.sort_order : idx + 1,
+        created_at: now,
+        updated_at: now
+      })),
+      created_at: now,
+      updated_at: now
+    };
+    this.machines.push(record);
+    return this.findMachineById(record.id);
+  }
+
+  async updateMachineWithMappings(id, machineObj, mappings = []) {
+    const idx = this.machines.findIndex(m => m.id === id);
+    if (idx === -1) return null;
+    const now = new Date().toISOString();
+    const label = [machineObj.work_area_main, machineObj.work_area_group, machineObj.work_area_sub].filter(Boolean).join(' / ');
+    this.machines[idx] = {
+      ...this.machines[idx],
+      ...machineObj,
+      work_area_label: label || null,
+      position_mappings: mappings.map((m, i) => ({
+        ...m,
+        machine_id: id,
+        sort_order: m.sort_order !== undefined ? m.sort_order : i + 1,
+        created_at: now,
+        updated_at: now
+      })),
+      updated_at: now
+    };
+    return this.findMachineById(id);
+  }
+
+  async deleteMachine(id) {
+    const idx = this.machines.findIndex(m => m.id === id);
+    if (idx === -1) return null;
+    const [removed] = this.machines.splice(idx, 1);
+    return { ...removed };
+  }
+
   async deleteRequestWithTransaction(id) {
     const idx = this.requests.findIndex(r => r.id === id);
     if (idx === -1) return null;
@@ -347,18 +432,28 @@ class InMemorySqlDbDouble {
   }
 
   async createRequestWithTransaction(reqObj, historyEntries) {
-    const eq = this.equipment.find(e => e.lototo_code === reqObj.lototo_code && e.equipment_status === 'AVAILABLE');
-    if (!eq) {
-      const err = new Error('อุปกรณ์ LOTOTO ที่เลือกไม่พร้อมใช้งานหรือไม่พบในคลัง');
-      err.statusCode = 409;
-      throw err;
+    const codeList = Array.isArray(reqObj.lototo_code_list) && reqObj.lototo_code_list.length > 0
+      ? reqObj.lototo_code_list
+      : [reqObj.lototo_code];
+
+    const matchedEqs = [];
+    for (const codeItem of codeList) {
+      const eq = this.equipment.find(e => e.lototo_code === codeItem && e.equipment_status === 'AVAILABLE');
+      if (!eq) {
+        const err = new Error(`อุปกรณ์ LOTOTO (${codeItem}) ไม่พร้อมใช้งานหรือไม่พบในคลัง`);
+        err.statusCode = 409;
+        throw err;
+      }
+      matchedEqs.push(eq);
     }
 
     const now = new Date().toISOString();
-    eq.equipment_status = reqObj.approval_status === 'APPROVED' ? 'LOCKED' : 'BORROWED';
-    eq.current_borrower_id = reqObj.requester_id;
-    eq.current_request_id = reqObj.id;
-    eq.updated_at = now;
+    for (const eq of matchedEqs) {
+      eq.equipment_status = reqObj.approval_status === 'APPROVED' ? 'LOCKED' : 'BORROWED';
+      eq.current_borrower_id = reqObj.requester_id;
+      eq.current_request_id = reqObj.id;
+      eq.updated_at = now;
+    }
 
     const record = { ...reqObj, created_at: now, updated_at: now };
     this.requests.push(record);
@@ -387,7 +482,9 @@ class InMemorySqlDbDouble {
       throw err;
     }
 
-    const eq = this.equipment.find(e => e.lototo_code === req.lototo_code);
+    const linkedEqs = this.equipment.filter(
+      e => e.current_request_id === requestId || (e.current_request_id === null && e.lototo_code === req.lototo_code)
+    );
     const now = new Date().toISOString();
 
     if (act === 'APPROVE') {
@@ -399,7 +496,7 @@ class InMemorySqlDbDouble {
       req.lender_signed_at = now;
       req.approved_at = now;
       if (borrowChecklist) req.borrow_checklist = borrowChecklist;
-      if (eq) {
+      for (const eq of linkedEqs) {
         eq.equipment_status = 'LOCKED';
         eq.updated_at = now;
       }
@@ -409,7 +506,7 @@ class InMemorySqlDbDouble {
       req.approver_name = actorName;
       req.approver_comment = comment || null;
       if (borrowChecklist) req.borrow_checklist = borrowChecklist;
-      if (eq) {
+      for (const eq of linkedEqs) {
         eq.equipment_status = 'AVAILABLE';
         eq.current_borrower_id = null;
         eq.current_request_id = null;
@@ -430,7 +527,7 @@ class InMemorySqlDbDouble {
       if (returnPhotoUrl) req.return_photo_url = returnPhotoUrl;
       if (returnAzureBlobContainer) req.return_azure_blob_container = returnAzureBlobContainer;
       if (returnAzureBlobName) req.return_azure_blob_blobname = returnAzureBlobName;
-      if (eq) {
+      for (const eq of linkedEqs) {
         eq.equipment_status = 'AVAILABLE';
         eq.current_borrower_id = null;
         eq.current_request_id = null;
@@ -1742,4 +1839,226 @@ test('Admin can manage return checklist items (CRUD) and delete recorded borrow 
     headers: { Authorization: `Bearer ${adminToken}` }
   });
   assert.equal(delAgain.status, 404);
+});
+
+test('Linked Machine -> Position -> Multi-key & Accessories CRUD and atomic borrow/return lifecycle (Line Ice / PD1 Pack)', async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => server.close());
+
+  const setupRes = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'machine_admin',
+      password: 'Password123',
+      name: 'หัวหน้า Line Ice',
+      position: 'หัวหน้างาน',
+      responsible_area: 'PD1 Pack'
+    }
+  });
+  const adminToken = setupRes.data.token;
+  const adminId = setupRes.data.user.id;
+
+  const regRes = await jsonFetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    body: {
+      username: 'lineice_tech',
+      password: 'Password123',
+      name: 'ช่างสมศักดิ์',
+      position: 'ช่างซ่อมบำรุง'
+    }
+  });
+  const opToken = regRes.data.token;
+
+  // Create LINE ICE sub-area in PD1 Pack
+  const areaRes = await jsonFetch(`${baseUrl}/api/work-areas`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: { sub_group: 'PD1 Pack', name: 'LINE ICE' }
+  });
+  assert.equal(areaRes.status, 201);
+  const lineIceAreaId = areaRes.data.workArea.id;
+
+  // Operator cannot create machine (403)
+  const opAddMch = await jsonFetch(`${baseUrl}/api/machines`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${opToken}` },
+    body: {
+      name: 'Unauthorized Machine',
+      work_area_id: lineIceAreaId,
+      position_mappings: [{ position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 191'] }]
+    }
+  });
+  assert.equal(opAddMch.status, 403);
+
+  // Admin creates Weight checker Line Ice with Maintenance & Operator mappings + accessory
+  const addMch1 = await jsonFetch(`${baseUrl}/api/machines`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      name: 'Weight checker Line Ice',
+      work_area_id: lineIceAreaId,
+      position_mappings: [
+        {
+          position_name: 'ช่างซ่อมบำรุง',
+          electric_keys: ['E 191 (Main Power)', 'E 272', 'E 188'],
+          pneumatic_keys: [],
+          accessories: ['ป้าย']
+        },
+        {
+          position_name: 'พนักงานคุมเครื่อง',
+          electric_keys: ['E 272', 'E 188'],
+          pneumatic_keys: [],
+          accessories: []
+        }
+      ]
+    }
+  });
+  assert.equal(addMch1.status, 201);
+  const weightCheckerId = addMch1.data.machine.id;
+  assert.equal(addMch1.data.machine.work_area_main, 'PD1');
+  assert.equal(addMch1.data.machine.work_area_group, 'PD1 Pack');
+  assert.equal(addMch1.data.machine.work_area_sub, 'LINE ICE');
+  assert.equal(addMch1.data.machine.position_mappings.length, 2);
+
+  // Verify keys were auto-created in LototoEquipment as กุญแจไฟฟ้า (สีฟ้า)
+  const eqList1 = await jsonFetch(`${baseUrl}/api/equipment`, {
+    headers: { Authorization: `Bearer ${opToken}` }
+  });
+  assert.equal(eqList1.status, 200);
+  const eqCodes = eqList1.data.equipment.map(e => e.lototo_code).sort();
+  assert.deepEqual(eqCodes, ['E 188', 'E 191', 'E 272']);
+  assert.equal(eqList1.data.equipment.find(e => e.lototo_code === 'E 191').color, 'สีฟ้า');
+
+  // Create second machine sharing E 191 (Vertical Lift Line Ice)
+  const addMch2 = await jsonFetch(`${baseUrl}/api/machines`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      name: 'Vertical Lift Line Ice',
+      work_area_id: lineIceAreaId,
+      position_mappings: [
+        {
+          position_name: 'ช่างซ่อมบำรุง',
+          electric_keys: ['E 191 (Main Power)', 'E 184', 'E 185', 'E 186'],
+          pneumatic_keys: [],
+          accessories: []
+        }
+      ]
+    }
+  });
+  assert.equal(addMch2.status, 201);
+  const verticalLiftId = addMch2.data.machine.id;
+
+  // Duplicate machine in same area rejected (409)
+  const dupMch = await jsonFetch(`${baseUrl}/api/machines`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      name: 'Weight checker Line Ice',
+      work_area_id: lineIceAreaId,
+      position_mappings: [{ position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 191'] }]
+    }
+  });
+  assert.equal(dupMch.status, 409);
+
+  // Operator reads machines list (200)
+  const listMch = await jsonFetch(`${baseUrl}/api/machines`, {
+    headers: { Authorization: `Bearer ${opToken}` }
+  });
+  assert.equal(listMch.status, 200);
+  assert.equal(listMch.data.machines.length, 2);
+
+  // Borrow all 3 keys for Weight checker Line Ice (ช่างซ่อมบำรุง) + ป้าย; omit work_area to test auto-link from machine
+  const borrowMulti = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      machine_id: weightCheckerId,
+      machine_position: 'ช่างซ่อมบำรุง',
+      lototo_codes: [
+        { code: 'E 191', label: 'E 191 (Main Power)', key_type: 'ELECTRIC', color: 'สีฟ้า' },
+        { code: 'E 272', label: 'E 272', key_type: 'ELECTRIC', color: 'สีฟ้า' },
+        { code: 'E 188', label: 'E 188', key_type: 'ELECTRIC', color: 'สีฟ้า' }
+      ],
+      accessories: ['ป้าย'],
+      work_description: 'ซ่อมเซนเซอร์ Weight checker Line Ice',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      approval_status: 'APPROVED',
+      approver_id: adminId,
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(borrowMulti.status, 201);
+  assert.equal(borrowMulti.data.request.target_machine_tag, 'Weight checker Line Ice');
+  assert.equal(borrowMulti.data.request.work_area_group, 'PD1 Pack');
+  assert.equal(borrowMulti.data.request.work_area_sub, 'LINE ICE');
+  assert.equal(borrowMulti.data.request.machine_position, 'ช่างซ่อมบำรุง');
+  assert.equal(borrowMulti.data.request.accessories, 'ป้าย');
+  assert.equal(borrowMulti.data.request.lototo_code, 'E 191, E 272, E 188');
+  assert.equal(borrowMulti.data.request.lototo_codes.length, 3);
+  const multiReqId = borrowMulti.data.request.id;
+
+  // All 3 physical keys must now be LOCKED
+  const eqAfterBorrow = await jsonFetch(`${baseUrl}/api/equipment`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  for (const c of ['E 191', 'E 272', 'E 188']) {
+    assert.equal(eqAfterBorrow.data.equipment.find(e => e.lototo_code === c).equipment_status, 'LOCKED');
+  }
+
+  // Attempting to borrow shared key E 191 on Vertical Lift Line Ice fails with 409
+  const conflictBorrow = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      machine_id: verticalLiftId,
+      machine_position: 'ช่างซ่อมบำรุง',
+      lototo_codes: [{ code: 'E 191', label: 'E 191 (Main Power)', key_type: 'ELECTRIC', color: 'สีฟ้า' }],
+      work_description: 'Conflict check',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      approval_status: 'APPROVED',
+      approver_id: adminId,
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(conflictBorrow.status, 409);
+
+  // Returning the multi-key request releases ALL 3 keys back to AVAILABLE
+  const retRes = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      request_id: multiReqId,
+      action: 'RETURN',
+      return_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(retRes.status, 200);
+  const eqAfterReturn = await jsonFetch(`${baseUrl}/api/equipment`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  for (const c of ['E 191', 'E 272', 'E 188']) {
+    assert.equal(eqAfterReturn.data.equipment.find(e => e.lototo_code === c).equipment_status, 'AVAILABLE');
+  }
+
+  // Admin updates & deletes machine cleanly
+  const updMch = await jsonFetch(`${baseUrl}/api/machines/${encodeURIComponent(verticalLiftId)}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      name: 'Vertical Lift Line Ice',
+      work_area_id: lineIceAreaId,
+      position_mappings: [
+        { position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 191 (Main Power)', 'E 184', 'E 185', 'E 186'], pneumatic_keys: ['V 66'], accessories: ['ป้าย'] }
+      ]
+    }
+  });
+  assert.equal(updMch.status, 200);
+  assert.deepEqual(updMch.data.machine.position_mappings[0].pneumatic_keys, ['V 66']);
+
+  const delMch = await jsonFetch(`${baseUrl}/api/machines/${encodeURIComponent(verticalLiftId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delMch.status, 200);
 });

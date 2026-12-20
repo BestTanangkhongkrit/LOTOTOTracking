@@ -257,6 +257,121 @@ function sanitizeText(val, maxLen = 1000) {
   return String(val).trim().slice(0, maxLen);
 }
 
+function extractBaseKeyCode(rawLabel) {
+  const cleaned = String(rawLabel || '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+  return cleaned.slice(0, 50);
+}
+
+function normalizeStringList(rawValue, maxLen = 100) {
+  const items = Array.isArray(rawValue)
+    ? rawValue
+    : typeof rawValue === 'string'
+      ? rawValue.split(/[\n,]+/)
+      : [];
+  const seen = new Set();
+  const result = [];
+  for (const raw of items) {
+    const cleaned = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+  }
+  return result;
+}
+
+function normalizeMachineMappings(rawMappings) {
+  if (!Array.isArray(rawMappings) || rawMappings.length === 0) {
+    return {
+      valid: false,
+      message: 'กรุณาระบุตำแหน่งและรหัสกุญแจอย่างน้อย 1 ตำแหน่ง (เช่น ช่างซ่อมบำรุง หรือ พนักงานคุมเครื่อง)'
+    };
+  }
+
+  const seenPositions = new Set();
+  const normalized = [];
+
+  for (let i = 0; i < rawMappings.length; i += 1) {
+    const entry = rawMappings[i] || {};
+    const positionName = sanitizeText(entry.position_name, 100);
+    if (!positionName) {
+      return { valid: false, message: 'กรุณาระบุชื่อตำแหน่งให้ครบทุกรายการ' };
+    }
+    const posKey = positionName.toLowerCase();
+    if (seenPositions.has(posKey)) {
+      return { valid: false, message: `ตำแหน่ง "${positionName}" ซ้ำกันในเครื่องจักรเดียวกัน` };
+    }
+    seenPositions.add(posKey);
+
+    const electricKeys = normalizeStringList(entry.electric_keys, 100);
+    const pneumaticKeys = normalizeStringList(entry.pneumatic_keys, 100);
+    const accessories = normalizeStringList(entry.accessories, 100);
+
+    if (electricKeys.length === 0 && pneumaticKeys.length === 0) {
+      return {
+        valid: false,
+        message: `กรุณาระบุรหัสกุญแจอย่างน้อย 1 รายการสำหรับตำแหน่ง "${positionName}"`
+      };
+    }
+
+    normalized.push({
+      id: `MPM-${Date.now()}-${i + 1}-${Math.floor(100 + Math.random() * 900)}`,
+      position_name: positionName,
+      electric_keys: electricKeys,
+      pneumatic_keys: pneumaticKeys,
+      accessories,
+      sort_order: i + 1
+    });
+  }
+
+  return { valid: true, mappings: normalized };
+}
+
+async function ensureEquipmentForMachineMappings(db, mappings, workAreaGroup, workAreaSub, machineName) {
+  const storageLoc = [workAreaGroup, workAreaSub].filter(Boolean).join(' / ') || 'LOTO Station';
+  const entries = [];
+  for (const m of mappings) {
+    for (const label of m.electric_keys || []) {
+      const code = extractBaseKeyCode(label);
+      if (code) entries.push({ code, label, category: 'กุญแจไฟฟ้า', color: 'สีฟ้า' });
+    }
+    for (const label of m.pneumatic_keys || []) {
+      const code = extractBaseKeyCode(label);
+      if (code) entries.push({ code, label, category: 'กุญแจลม', color: 'สีเหลือง' });
+    }
+  }
+
+  const seenCodes = new Set();
+  for (const item of entries) {
+    if (seenCodes.has(item.code)) continue;
+    seenCodes.add(item.code);
+    const existing = await db.findEquipmentByCode(item.code);
+    if (existing) continue;
+    try {
+      await db.createEquipment({
+        id: `EQ-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        lototo_code: item.code,
+        name: `${item.category} ${item.code} (${item.color})`,
+        category: item.category,
+        color: item.color,
+        storage_location: storageLoc.slice(0, 100),
+        equipment_status: 'AVAILABLE',
+        image_azure_url: null,
+        notes: machineName ? `${workAreaSub || ''} - ${machineName}`.trim().slice(0, 255) : null
+      });
+    } catch (err) {
+      if (!(err && (err.number === 2601 || err.number === 2627))) {
+        throw err;
+      }
+    }
+  }
+}
+
 function isValidIsoDate(val) {
   if (!val) return false;
   const d = new Date(val);
@@ -1277,6 +1392,232 @@ function createApp({ config, db, storage }) {
     })
   );
 
+  // 9.9 Managed Machines (Linked to Work Areas -> Positions -> Electric/Pneumatic Keys & Accessories)
+  app.get(
+    '/api/machines',
+    ensureAuthAndDbReady,
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const machines = await db.listMachines();
+      res.json({ success: true, machines });
+    })
+  );
+
+  async function resolveMachineWorkArea(body) {
+    const workAreaId = sanitizeText(body.work_area_id, 50) || null;
+    if (workAreaId) {
+      const found = await db.findWorkAreaById(workAreaId);
+      if (!found) {
+        return { valid: false, message: 'ไม่พบพื้นที่ย่อยที่เลือกในระบบ' };
+      }
+      return {
+        valid: true,
+        work_area_id: found.id,
+        work_area_main: found.main_area,
+        work_area_group: found.sub_group,
+        work_area_sub: found.name
+      };
+    }
+
+    const workAreaGroup = sanitizeText(body.work_area_group, 50);
+    const workAreaSub = sanitizeText(body.work_area_sub, 120);
+    if (!WORK_AREA_GROUP_MAP.has(workAreaGroup)) {
+      return { valid: false, message: 'กรุณาเลือกกลุ่มงานให้ถูกต้อง (PD1 Pack, PD1 Mix, PD2 Pack หรือ PD2 Mix)' };
+    }
+    if (!workAreaSub) {
+      return { valid: false, message: 'กรุณาระบุพื้นที่ย่อยที่เครื่องจักรสังกัด (เช่น LINE ICE)' };
+    }
+
+    const existingArea = await db.findWorkAreaByGroupAndName(workAreaGroup, workAreaSub);
+    return {
+      valid: true,
+      work_area_id: existingArea ? existingArea.id : null,
+      work_area_main: WORK_AREA_GROUP_MAP.get(workAreaGroup),
+      work_area_group: workAreaGroup,
+      work_area_sub: existingArea ? existingArea.name : workAreaSub
+    };
+  }
+
+  app.post(
+    '/api/machines',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const body = req.body || {};
+      const name = sanitizeText(body.name, 150).replace(/\s+/g, ' ');
+      const description = sanitizeText(body.description, 255) || null;
+
+      if (!name) {
+        return res.status(400).json({
+          success: false,
+          message: 'กรุณาระบุชื่อเครื่องจักร'
+        });
+      }
+
+      const areaRes = await resolveMachineWorkArea(body);
+      if (!areaRes.valid) {
+        return res.status(400).json({ success: false, message: areaRes.message });
+      }
+
+      const mapRes = normalizeMachineMappings(body.position_mappings);
+      if (!mapRes.valid) {
+        return res.status(400).json({ success: false, message: mapRes.message });
+      }
+
+      const existing = await db.findMachineByAreaAndName(areaRes.work_area_group, areaRes.work_area_sub, name);
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          message: `เครื่องจักร "${name}" มีอยู่ใน ${areaRes.work_area_group} › ${areaRes.work_area_sub} แล้ว`
+        });
+      }
+
+      try {
+        const created = await db.createMachineWithMappings(
+          {
+            id: `MCH-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+            name,
+            work_area_id: areaRes.work_area_id,
+            work_area_main: areaRes.work_area_main,
+            work_area_group: areaRes.work_area_group,
+            work_area_sub: areaRes.work_area_sub,
+            description,
+            created_by: req.user.id,
+            created_by_name: req.user.name
+          },
+          mapRes.mappings
+        );
+
+        await ensureEquipmentForMachineMappings(
+          db,
+          mapRes.mappings,
+          areaRes.work_area_group,
+          areaRes.work_area_sub,
+          name
+        );
+
+        return res.status(201).json({
+          success: true,
+          machine: created,
+          message: `เพิ่มเครื่องจักร "${created.name}" และรหัสกุญแจที่เชื่อมโยงสำเร็จ`
+        });
+      } catch (err) {
+        if (err && (err.number === 2601 || err.number === 2627)) {
+          return res.status(409).json({
+            success: false,
+            message: `เครื่องจักร "${name}" มีอยู่ในพื้นที่นี้แล้ว`
+          });
+        }
+        throw err;
+      }
+    })
+  );
+
+  app.put(
+    '/api/machines/:id',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = sanitizeText(req.params.id, 50);
+      const body = req.body || {};
+      const name = sanitizeText(body.name, 150).replace(/\s+/g, ' ');
+      const description = sanitizeText(body.description, 255) || null;
+
+      if (!id) {
+        return res.status(400).json({ success: false, message: 'รหัสเครื่องจักรไม่ถูกต้อง' });
+      }
+      if (!name) {
+        return res.status(400).json({ success: false, message: 'กรุณาระบุชื่อเครื่องจักร' });
+      }
+
+      const current = await db.findMachineById(id);
+      if (!current) {
+        return res.status(404).json({ success: false, message: 'ไม่พบเครื่องจักรที่ต้องการแก้ไข' });
+      }
+
+      const areaRes = await resolveMachineWorkArea(body);
+      if (!areaRes.valid) {
+        return res.status(400).json({ success: false, message: areaRes.message });
+      }
+
+      const mapRes = normalizeMachineMappings(body.position_mappings);
+      if (!mapRes.valid) {
+        return res.status(400).json({ success: false, message: mapRes.message });
+      }
+
+      const duplicate = await db.findMachineByAreaAndName(areaRes.work_area_group, areaRes.work_area_sub, name);
+      if (duplicate && duplicate.id !== id) {
+        return res.status(409).json({
+          success: false,
+          message: `เครื่องจักร "${name}" มีอยู่ใน ${areaRes.work_area_group} › ${areaRes.work_area_sub} แล้ว`
+        });
+      }
+
+      try {
+        const updated = await db.updateMachineWithMappings(
+          id,
+          {
+            name,
+            work_area_id: areaRes.work_area_id,
+            work_area_main: areaRes.work_area_main,
+            work_area_group: areaRes.work_area_group,
+            work_area_sub: areaRes.work_area_sub,
+            description
+          },
+          mapRes.mappings
+        );
+
+        await ensureEquipmentForMachineMappings(
+          db,
+          mapRes.mappings,
+          areaRes.work_area_group,
+          areaRes.work_area_sub,
+          name
+        );
+
+        return res.json({
+          success: true,
+          machine: updated,
+          message: `แก้ไขข้อมูลเครื่องจักร "${updated.name}" เรียบร้อยแล้ว`
+        });
+      } catch (err) {
+        if (err && (err.number === 2601 || err.number === 2627)) {
+          return res.status(409).json({
+            success: false,
+            message: `เครื่องจักร "${name}" มีอยู่ในพื้นที่นี้แล้ว`
+          });
+        }
+        throw err;
+      }
+    })
+  );
+
+  app.delete(
+    '/api/machines/:id',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = sanitizeText(req.params.id, 50);
+      if (!id) {
+        return res.status(400).json({ success: false, message: 'รหัสเครื่องจักรไม่ถูกต้อง' });
+      }
+
+      const deleted = await db.deleteMachine(id);
+      if (!deleted) {
+        return res.status(404).json({ success: false, message: 'ไม่พบเครื่องจักรที่ต้องการลบ' });
+      }
+
+      return res.json({
+        success: true,
+        deleted,
+        message: `ลบเครื่องจักร "${deleted.name}" เรียบร้อยแล้ว`
+      });
+    })
+  );
+
   // 10. Approval Requests
   app.get(
     '/api/requests',
@@ -1308,12 +1649,31 @@ function createApp({ config, db, storage }) {
     asyncHandler(async (req, res) => {
       const body = req.body || {};
       const lototoCode = sanitizeText(body.lototo_code, 50);
-      const targetMachineTag = sanitizeText(body.target_machine_tag, 100);
+      const rawLototoCodes = Array.isArray(body.lototo_codes) ? body.lototo_codes : [];
+      const reqMachineId = sanitizeText(body.machine_id, 50) || null;
+      const reqMachinePosition = sanitizeText(body.machine_position, 100) || null;
+      const rawAccessories = Array.isArray(body.accessories)
+        ? normalizeStringList(body.accessories, 100).join(', ')
+        : sanitizeText(body.accessories, 500);
+      const accessories = rawAccessories ? rawAccessories.slice(0, 500) : null;
+
+      let linkedMachine = null;
+      if (reqMachineId) {
+        linkedMachine = await db.findMachineById(reqMachineId);
+        if (!linkedMachine) {
+          return res.status(400).json({
+            success: false,
+            message: 'ไม่พบข้อมูลเครื่องจักรที่เลือกในระบบ กรุณารีเฟรชและเลือกใหม่'
+          });
+        }
+      }
+
+      const targetMachineTag = sanitizeText(body.target_machine_tag, 100) || (linkedMachine ? linkedMachine.name : '');
       const workDescription = sanitizeText(body.work_description, 1000);
       const reqWorkAreaId = sanitizeText(body.work_area_id, 50) || null;
       const reqWorkAreaGroup = sanitizeText(body.work_area_group, 50) || null;
       const reqWorkAreaMain = sanitizeText(body.work_area_main, 20) || null;
-      const energyTypes = Array.isArray(body.energy_types)
+      const requestedEnergyTypes = Array.isArray(body.energy_types)
         ? body.energy_types.map(e => sanitizeText(e, 50)).filter(Boolean)
         : [];
       const rawStartTime = body.start_time;
@@ -1321,7 +1681,34 @@ function createApp({ config, db, storage }) {
       const expectedEndTime = body.expected_end_time;
       const borrowerSignature = body.borrower_signature;
 
-      if (!lototoCode || !targetMachineTag || !workDescription) {
+      // Normalize 1 or more selected LOTOTO keys (backward-compatible with single lototo_code)
+      const selectedKeySpecs = [];
+      const seenKeyCodes = new Set();
+      if (rawLototoCodes.length > 0) {
+        for (const item of rawLototoCodes) {
+          const isObj = item && typeof item === 'object';
+          const rawCode = isObj ? (item.code || item.label || '') : String(item || '');
+          const rawLabel = isObj ? (item.label || item.code || '') : String(item || '');
+          const code = extractBaseKeyCode(rawCode);
+          if (!code || seenKeyCodes.has(code)) continue;
+          seenKeyCodes.add(code);
+          selectedKeySpecs.push({
+            code,
+            label: sanitizeText(rawLabel, 100) || code,
+            key_type: isObj ? sanitizeText(item.key_type, 30) || null : null,
+            color: isObj ? sanitizeText(item.color, 30) || null : null
+          });
+        }
+      } else if (lototoCode) {
+        selectedKeySpecs.push({
+          code: lototoCode,
+          label: lototoCode,
+          key_type: null,
+          color: null
+        });
+      }
+
+      if (selectedKeySpecs.length === 0 || !targetMachineTag || !workDescription) {
         return res.status(400).json({
           success: false,
           message: 'กรุณากรอกเครื่องจักร รหัสกุญแจ LOTOTO และเหตุผล/ลักษณะงานซ่อมบำรุงให้ครบถ้วน'
@@ -1354,21 +1741,57 @@ function createApp({ config, db, storage }) {
         });
       }
 
-      const eq = await db.findEquipmentByCode(lototoCode);
-      if (!eq) {
-        return res.status(404).json({
-          success: false,
-          message: `ไม่พบอุปกรณ์ LOTOTO รหัส ${lototoCode} ในระบบ`
-        });
-      }
-      if (eq.equipment_status !== 'AVAILABLE') {
-        return res.status(409).json({
-          success: false,
-          message: `อุปกรณ์ ${lototoCode} ไม่พร้อมใช้งานในขณะนี้ (สถานะ: ${eq.equipment_status})`
+      const resolvedEquipments = [];
+      for (const spec of selectedKeySpecs) {
+        const eq = await db.findEquipmentByCode(spec.code);
+        if (!eq) {
+          return res.status(404).json({
+            success: false,
+            message: `ไม่พบอุปกรณ์ LOTOTO รหัส ${spec.code} ในระบบ`
+          });
+        }
+        if (eq.equipment_status !== 'AVAILABLE') {
+          return res.status(409).json({
+            success: false,
+            message: `อุปกรณ์ ${spec.code} ไม่พร้อมใช้งานในขณะนี้ (สถานะ: ${eq.equipment_status})`
+          });
+        }
+        resolvedEquipments.push({
+          eq,
+          code: eq.lototo_code,
+          label: spec.label || eq.lototo_code,
+          name: eq.name,
+          category: eq.category,
+          color: spec.color || eq.color || null,
+          key_type: spec.key_type || (eq.category === 'กุญแจลม' ? 'PNEUMATIC' : eq.category === 'กุญแจไฟฟ้า' ? 'ELECTRIC' : null)
         });
       }
 
-      // Resolve optional Work Area selection (PD1 / PD2 -> Pack / Mix -> Sub-Area)
+      const lototoCodeList = resolvedEquipments.map(item => item.code);
+      const summaryLototoCode = lototoCodeList.join(', ').slice(0, 255);
+      const summaryEquipmentName = resolvedEquipments.length === 1
+        ? resolvedEquipments[0].name
+        : resolvedEquipments.map(item => item.label).join(', ').slice(0, 500);
+      const lototoCodesPayload = resolvedEquipments.map(item => ({
+        code: item.code,
+        label: item.label,
+        name: item.name,
+        category: item.category,
+        color: item.color,
+        key_type: item.key_type
+      }));
+
+      let energyTypes = requestedEnergyTypes;
+      if (energyTypes.length === 0 && rawLototoCodes.length > 0) {
+        const inferred = new Set();
+        for (const item of resolvedEquipments) {
+          if (item.key_type === 'ELECTRIC') inferred.add('Electrical');
+          if (item.key_type === 'PNEUMATIC') inferred.add('Pneumatic');
+        }
+        energyTypes = Array.from(inferred);
+      }
+
+      // Resolve optional Work Area selection (PD1 / PD2 -> Pack / Mix -> Sub-Area), auto-linking from machine if omitted
       let workAreaId = null;
       let workAreaMain = null;
       let workAreaGroup = null;
@@ -1407,6 +1830,12 @@ function createApp({ config, db, storage }) {
         }
         workAreaMain = reqWorkAreaMain;
         workAreaLabel = workAreaMain;
+      } else if (linkedMachine) {
+        workAreaId = linkedMachine.work_area_id || null;
+        workAreaMain = linkedMachine.work_area_main || null;
+        workAreaGroup = linkedMachine.work_area_group || null;
+        workAreaSub = linkedMachine.work_area_sub || null;
+        workAreaLabel = linkedMachine.work_area_label || formatWorkAreaLabel(workAreaMain, workAreaGroup, workAreaSub);
       }
 
       // Check on-site dual signature pre-approval
@@ -1463,7 +1892,7 @@ function createApp({ config, db, storage }) {
 
       if (body.photo_base64) {
         const uploadRes = await storage.uploadIsolationPhoto({
-          lototoCode: eq.lototo_code,
+          lototoCode: lototoCodeList[0],
           fileName: body.photo_name || 'isolation_point.jpg',
           mimeType: body.photo_mime_type || 'image/jpeg',
           fileContent: body.photo_base64
@@ -1518,9 +1947,14 @@ function createApp({ config, db, storage }) {
           name: requesterName,
           position: requesterPosition,
           responsible_area: requesterArea,
-          lototo_code: eq.lototo_code,
-          equipment_name: eq.name,
+          lototo_code: summaryLototoCode,
+          lototo_code_list: lototoCodeList,
+          lototo_codes: lototoCodesPayload,
+          equipment_name: summaryEquipmentName,
           target_machine_tag: targetMachineTag,
+          machine_id: linkedMachine ? linkedMachine.id : null,
+          machine_position: reqMachinePosition,
+          accessories,
           work_area_id: workAreaId,
           work_area_main: workAreaMain,
           work_area_group: workAreaGroup,
@@ -1660,8 +2094,9 @@ function createApp({ config, db, storage }) {
         }
 
         if (req.body.return_photo_base64) {
+          const primaryCode = String(existingReq.lototo_code || 'loto').split(',')[0].trim() || 'loto';
           const uploadRes = await storage.uploadIsolationPhoto({
-            lototoCode: `${existingReq.lototo_code}_return`,
+            lototoCode: `${primaryCode}_return`,
             fileName: req.body.return_photo_name || 'return_equipment.jpg',
             mimeType: req.body.return_photo_mime_type || 'image/jpeg',
             fileContent: req.body.return_photo_base64

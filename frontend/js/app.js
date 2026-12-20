@@ -46,6 +46,25 @@ function groupToSlug(groupCode) {
   return String(groupCode || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
 }
 
+function normalizeAreaMatchKey(val) {
+  return String(val || '').replace(/[\s_-]+/g, '').trim().toUpperCase();
+}
+
+function extractBaseKeyCode(rawLabel) {
+  return String(rawLabel || '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+}
+
+function splitKeyInputList(rawText) {
+  return String(rawText || '')
+    .split(/[\n,]+/)
+    .map(s => s.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+
 function getWorkAreaSubRank(area) {
   const name = String((area && area.name) || '').trim();
   const mainArea = String((area && area.main_area) || '').trim().toUpperCase();
@@ -310,6 +329,13 @@ const App = {
   returnChecklistItems: [],
   checklistItemsLoaded: false,
   editingChecklistItemId: null,
+  machines: [],
+  editingMachineId: null,
+  manageMachinesAreaFilter: 'ALL',
+  requestSelectedMachineId: '',
+  requestSelectedMachinePosition: '',
+  requestSelectedKeyCodes: [],
+  requestSelectedAccessories: [],
   serverStatus: null,
   allowSelfRegister: true,
   selectedPhotoBase64: null,
@@ -383,6 +409,7 @@ const App = {
     this.responsibleAreas = [];
     this.returnChecklistItems = [];
     this.checklistItemsLoaded = false;
+    this.machines = [];
     this.checklistDrafts = {};
     this.returnPhotoDrafts = {};
     this.renderHeader();
@@ -402,6 +429,7 @@ const App = {
     this.responsibleAreas = [];
     this.returnChecklistItems = [];
     this.checklistItemsLoaded = false;
+    this.machines = [];
     this.checklistDrafts = {};
     this.returnPhotoDrafts = {};
     this.renderHeader();
@@ -464,7 +492,8 @@ const App = {
       window.ApiClient.getWorkAreas(),
       window.ApiClient.getPositions(),
       window.ApiClient.getResponsibleAreas(),
-      window.ApiClient.getChecklistItems()
+      window.ApiClient.getChecklistItems(),
+      window.ApiClient.getMachines()
     ];
     if (this.isAdmin()) {
       tasks.push(window.ApiClient.getUsers());
@@ -489,7 +518,44 @@ const App = {
     this.responsibleAreas = Array.isArray(results[5]) ? results[5] : [];
     this.returnChecklistItems = Array.isArray(results[6]) ? results[6] : [];
     this.checklistItemsLoaded = true;
-    this.users = this.isAdmin() ? (results[7] || []) : [];
+    this.machines = Array.isArray(results[7]) ? results[7] : [];
+    this.users = this.isAdmin() ? (results[8] || []) : [];
+  },
+
+  findWorkAreaForMachine(machine) {
+    if (!machine) return null;
+    if (machine.work_area_id) {
+      const byId = this.workAreas.find(w => w.id === machine.work_area_id);
+      if (byId) return byId;
+    }
+    const targetSubKey = normalizeAreaMatchKey(machine.work_area_sub);
+    return this.workAreas.find(
+      w => w.sub_group === machine.work_area_group && normalizeAreaMatchKey(w.name) === targetSubKey
+    ) || null;
+  },
+
+  getMachinesForWorkArea(groupCode = '', subId = '') {
+    const list = Array.isArray(this.machines) ? this.machines : [];
+    if (subId) {
+      const subObj = this.workAreas.find(w => w.id === subId);
+      if (subObj) {
+        const subKey = normalizeAreaMatchKey(subObj.name);
+        return list.filter(
+          m => (m.work_area_id && m.work_area_id === subObj.id) ||
+               (m.work_area_group === subObj.sub_group && normalizeAreaMatchKey(m.work_area_sub) === subKey)
+        );
+      }
+    }
+    if (groupCode) {
+      return list.filter(m => m.work_area_group === groupCode);
+    }
+    return list;
+  },
+
+  findEquipmentByBaseCode(code) {
+    const target = extractBaseKeyCode(code);
+    if (!target) return null;
+    return (this.equipment || []).find(eq => extractBaseKeyCode(eq.lototo_code) === target) || null;
   },
 
   buildPositionOptionsHtml(selectedValue = '', placeholder = '-- เลือกตำแหน่ง --', includeFallbackCurrent = true) {
@@ -1436,6 +1502,9 @@ const App = {
           </div>
 
           <div class="flex items-center gap-2 flex-wrap text-xs">
+            <button type="button" onclick="App.showManageMachinesModal()" class="px-3 py-1.5 rounded-xl font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition">
+              ⚙️ เครื่องจักร & กุญแจ (${(this.machines || []).length})
+            </button>
             <button onclick="App.setAreaMainFilter('ALL')" class="px-3 py-1.5 rounded-xl font-semibold transition ${this.activeAreaMainFilter === 'ALL' ? 'bg-slate-900 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
               ทั้งหมด (${this.workAreas.length})
             </button>
@@ -1557,6 +1626,7 @@ const App = {
                               ${subAreas.map((sub, idx) => {
                                 const subLockedCount = activeReqs.filter(r => r.work_area_id === sub.id && r.approval_status === 'APPROVED').length;
                                 const subPendingCount = activeReqs.filter(r => r.work_area_id === sub.id && r.approval_status === 'PENDING').length;
+                                const subMachines = this.getMachinesForWorkArea(sub.sub_group, sub.id);
 
                                 return `
                                   <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/60 hover:border-slate-300 hover:bg-white transition group">
@@ -1567,8 +1637,9 @@ const App = {
                                       <div class="min-w-0">
                                         <div class="font-semibold text-slate-800 text-xs md:text-sm truncate">${escapeHtml(sub.name)}</div>
                                         ${sub.description ? `<div class="text-[11px] text-slate-400 truncate">${escapeHtml(sub.description)}</div>` : ''}
-                                        ${(subLockedCount > 0 || subPendingCount > 0) ? `
+                                        ${(subLockedCount > 0 || subPendingCount > 0 || subMachines.length > 0) ? `
                                           <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                                            ${subMachines.length > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">⚙️ ${subMachines.length} เครื่องจักร</span>` : ''}
                                             ${subLockedCount > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">🔐 ล็อกอยู่ ${subLockedCount}</span>` : ''}
                                             ${subPendingCount > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200">⏳ รออนุมัติ ${subPendingCount}</span>` : ''}
                                           </div>
@@ -1576,7 +1647,17 @@ const App = {
                                       </div>
                                     </div>
 
-                                    <div class="flex items-center gap-1.5 shrink-0">
+                                    <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                                      ${admin ? `
+                                        <button
+                                          type="button"
+                                          onclick="App.showManageMachinesModal('${escapeHtml(sub.id)}')"
+                                          class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 transition"
+                                          title="ดู/เพิ่ม/แก้ไขเครื่องจักรและกุญแจในพื้นที่นี้"
+                                        >
+                                          ⚙️ เครื่องจักร${subMachines.length > 0 ? ` (${subMachines.length})` : ''}
+                                        </button>
+                                      ` : ''}
                                       <button
                                         type="button"
                                         onclick="App.openRequestForWorkArea('${escapeHtml(sub.id)}')"
@@ -2053,6 +2134,7 @@ const App = {
                         </td>
                         <td class="py-3 px-3">
                           <div class="font-medium text-slate-700">${escapeHtml(req.target_machine_tag)}</div>
+                          ${req.machine_position ? `<div class="text-[10px] font-semibold text-slate-500">ตำแหน่งชุดกุญแจ: ${escapeHtml(req.machine_position)}</div>` : ''}
                           ${req.work_area_label ? `
                             <div class="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 mt-0.5">
                               🏭 ${escapeHtml(req.work_area_label)}
@@ -2061,9 +2143,8 @@ const App = {
                           <div class="text-[11px] text-slate-500">${escapeHtml(req.responsible_area)}</div>
                         </td>
                         <td class="py-3 px-3">
-                          <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">
-                            ${escapeHtml(req.lototo_code)}
-                          </span>
+                          ${this.renderRequestKeysBadgesHtml(req)}
+                          ${req.accessories ? `<div class="mt-1"><span class="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-50 text-violet-800 border border-violet-200">🏷️ ${escapeHtml(req.accessories)}</span></div>` : ''}
                         </td>
                         <td class="py-3 px-3">
                           <div class="text-[11px] text-slate-600">🔑 ยืม: ${new Date(req.start_time).toLocaleString('th-TH')}</div>
@@ -2116,6 +2197,10 @@ const App = {
     this.selectedPhotoBase64 = null;
     this.selectedPhotoName = null;
     this.selectedPhotoMimeType = null;
+    this.requestSelectedMachineId = '';
+    this.requestSelectedMachinePosition = '';
+    this.requestSelectedKeyCodes = [];
+    this.requestSelectedAccessories = [];
 
     const admin = this.isAdmin();
 
@@ -2162,7 +2247,7 @@ const App = {
 
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">ตำแหน่งงาน <span class="text-red-500">*</span></label>
-                <select id="reqPosition" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+                <select id="reqPosition" required onchange="App.handleRequestUserPositionChange(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
                   ${this.buildPositionOptionsHtml(this.currentUser.position, '-- เลือกตำแหน่งงาน --', true)}
                 </select>
               </div>
@@ -2219,7 +2304,7 @@ const App = {
 
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่ย่อย <span class="text-red-500">*</span></label>
-                  <select id="reqWorkAreaSub" disabled onchange="App.updateRequestWorkAreaPreview()" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500">
+                  <select id="reqWorkAreaSub" disabled onchange="App.handleRequestSubAreaChange(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500">
                     <option value="">-- เลือกพื้นที่รับผิดชอบก่อน --</option>
                   </select>
                 </div>
@@ -2230,33 +2315,73 @@ const App = {
 
           <!-- หัวข้อที่ 3: รายละเอียดของงาน พร้อมรูปถ่ายตอนยืมอุปกรณ์ -->
           <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
-            <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3 flex-wrap">
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">3</span>
                 <h2 class="font-bold text-slate-800 text-sm md:text-base">รายละเอียดของงาน <span class="text-amber-700 font-semibold">(พร้อมรูปถ่ายตอนยืมอุปกรณ์)</span></h2>
               </div>
               ${admin ? `
-                <button type="button" onclick="App.showAddEquipmentModal()" class="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition shrink-0">
-                  + เพิ่มรหัสกุญแจ
-                </button>
+                <div class="flex items-center gap-1.5 flex-wrap shrink-0">
+                  <button type="button" onclick="App.showManageMachinesModal()" class="px-2.5 py-1 text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg transition">
+                    ⚙️ จัดการเครื่องจักร & กุญแจ
+                  </button>
+                  <button type="button" onclick="App.showAddEquipmentModal()" class="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition">
+                    + เพิ่มรหัสกุญแจ
+                  </button>
+                </div>
               ` : ''}
             </div>
 
+            <!-- Linked Machine & Position Selection -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">เครื่องจักร <span class="text-red-500">*</span></label>
-                <input type="text" id="reqMachineTag" required placeholder="เช่น เครื่องบรรจุ Line 1, Mixer 3, PUMP-P102" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-xs font-semibold text-slate-700">เครื่องจักร <span class="text-red-500">*</span></label>
+                  <span id="reqMachineAreaBadge" class="text-[10px] font-semibold text-amber-700 hidden"></span>
+                </div>
+                <select id="reqMachineSelect" onchange="App.handleRequestMachineSelectChange(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+                  <option value="">-- เลือกเครื่องจักร --</option>
+                </select>
               </div>
 
-              <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">รหัสกุญแจ <span class="text-red-500">*</span></label>
-                <select id="reqLototoCode" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white" onchange="App.handleEquipmentSelectChange(this.value)">
-                  ${this.buildEquipmentSelectOptionsHtml(preselectedLototoCode)}
+              <div id="reqMachinePositionWrap">
+                <label class="block text-xs font-semibold text-slate-700 mb-1">ตำแหน่ง (สำหรับเลือกชุดกุญแจ) <span class="text-red-500">*</span></label>
+                <select id="reqMachinePosition" disabled onchange="App.handleRequestMachinePositionChange(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500">
+                  <option value="">-- เลือกเครื่องจักรก่อน --</option>
                 </select>
               </div>
             </div>
 
-            <div id="selectedEquipmentPreview" class="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-600 hidden"></div>
+            <!-- Linked Keys & Accessories Panel (Shown when a machine from catalog is chosen) -->
+            <div id="reqLinkedMachinePanel" class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+              <div class="text-xs text-slate-500 text-center py-2">
+                เลือก <strong>เครื่องจักร</strong> และ <strong>ตำแหน่ง (ช่างซ่อมบำรุง / พนักงานคุมเครื่อง)</strong> เพื่อแสดงรหัสกุญแจและอุปกรณ์เสริมที่เชื่อมโยงอัตโนมัติ
+              </div>
+            </div>
+
+            <!-- Manual Fallback Panel (Shown when user selects custom/unlisted machine or preselected key) -->
+            <div id="reqManualMachinePanel" class="hidden space-y-3 p-4 rounded-2xl border border-slate-200 bg-slate-50/60">
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">ระบุชื่อเครื่องจักร <span class="text-red-500">*</span></label>
+                  <input type="text" id="reqMachineTagManual" placeholder="เช่น เครื่องบรรจุ Line 1, Mixer 3, PUMP-P102" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">รหัสกุญแจ <span class="text-red-500">*</span></label>
+                  <select id="reqLototoCode" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white" onchange="App.handleEquipmentSelectChange(this.value)">
+                    ${this.buildEquipmentSelectOptionsHtml(preselectedLototoCode)}
+                  </select>
+                </div>
+              </div>
+
+              <div id="selectedEquipmentPreview" class="p-3 bg-white rounded-xl border border-slate-200 text-xs text-slate-600 hidden"></div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">อุปกรณ์เสริม (ถ้ามี)</label>
+                <input type="text" id="reqManualAccessories" placeholder="เช่น ป้าย, ก้ามปู (Hasp), คีมล็อก" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+              </div>
+            </div>
 
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">เหตุผลและลักษณะงานซ่อมบำรุง <span class="text-red-500">*</span></label>
@@ -2367,10 +2492,13 @@ const App = {
       });
     }
 
+    this.handleRequestResponsibleAreaChange(initialResponsibleArea);
     if (preselectedLototoCode) {
+      this.handleRequestMachineSelectChange('__MANUAL__');
+      const eqSel = document.getElementById('reqLototoCode');
+      if (eqSel) eqSel.value = preselectedLototoCode;
       this.handleEquipmentSelectChange(preselectedLototoCode);
     }
-    this.handleRequestResponsibleAreaChange(initialResponsibleArea);
   },
 
   buildEquipmentSelectOptionsHtml(selectedCode = null) {
@@ -2395,16 +2523,16 @@ const App = {
     if (pwdInput) pwdInput.required = needsPwd;
   },
 
-  handleRequestResponsibleAreaChange(areaName, preselectSubId = null) {
+  handleRequestResponsibleAreaChange(areaName, preselectSubId = null, options = {}) {
     const link = this.resolveResponsibleAreaLink(areaName);
     if (!link) {
-      this.applyLinkedWorkAreaToRequestForm('', '', null);
+      this.applyLinkedWorkAreaToRequestForm('', '', null, options);
       return;
     }
-    this.applyLinkedWorkAreaToRequestForm(link.main_area, link.sub_group, preselectSubId);
+    this.applyLinkedWorkAreaToRequestForm(link.main_area, link.sub_group, preselectSubId, options);
   },
 
-  applyLinkedWorkAreaToRequestForm(mainCode, groupCode, preselectSubId = null) {
+  applyLinkedWorkAreaToRequestForm(mainCode, groupCode, preselectSubId = null, options = {}) {
     const mainInput = document.getElementById('reqWorkAreaMain');
     const groupInput = document.getElementById('reqWorkAreaGroup');
     const mainDisplay = document.getElementById('reqWorkAreaMainDisplay');
@@ -2435,10 +2563,10 @@ const App = {
       }
     }
 
-    this.handleRequestGroupAreaChange(groupCode || '', preselectSubId);
+    this.handleRequestGroupAreaChange(groupCode || '', preselectSubId, options);
   },
 
-  handleRequestGroupAreaChange(groupCode, preselectSubId = null) {
+  handleRequestGroupAreaChange(groupCode, preselectSubId = null, options = {}) {
     const subSel = document.getElementById('reqWorkAreaSub');
     const hint = document.getElementById('reqWorkAreaSubHint');
     if (!subSel) return;
@@ -2450,6 +2578,7 @@ const App = {
       subSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500';
       if (hint) hint.classList.add('hidden');
       this.updateRequestWorkAreaPreview();
+      if (!options.skipMachineRefresh) this.refreshRequestMachineOptions();
       return;
     }
 
@@ -2478,6 +2607,542 @@ const App = {
     }
 
     this.updateRequestWorkAreaPreview();
+    if (!options.skipMachineRefresh) {
+      this.refreshRequestMachineOptions();
+    }
+  },
+
+  handleRequestSubAreaChange() {
+    this.updateRequestWorkAreaPreview();
+    this.refreshRequestMachineOptions();
+  },
+
+  handleRequestUserPositionChange(posName) {
+    const machine = this.machines.find(m => m.id === this.requestSelectedMachineId);
+    if (!machine) return;
+    const match = (machine.position_mappings || []).find(
+      pm => pm.position_name.toLowerCase() === String(posName || '').trim().toLowerCase()
+    );
+    if (match) {
+      const posSel = document.getElementById('reqMachinePosition');
+      if (posSel) posSel.value = match.position_name;
+      this.handleRequestMachinePositionChange(match.position_name);
+    }
+  },
+
+  refreshRequestMachineOptions(preserveMachineId = null) {
+    const sel = document.getElementById('reqMachineSelect');
+    const areaBadge = document.getElementById('reqMachineAreaBadge');
+    if (!sel) return;
+
+    const groupVal = document.getElementById('reqWorkAreaGroup')?.value || '';
+    const subId = document.getElementById('reqWorkAreaSub')?.value || '';
+    const subObj = subId ? this.workAreas.find(w => w.id === subId) : null;
+
+    const areaMachines = subObj
+      ? this.getMachinesForWorkArea(groupVal, subId)
+      : groupVal
+        ? this.getMachinesForWorkArea(groupVal, '')
+        : this.machines || [];
+    const allMachines = this.machines || [];
+
+    const options = [];
+    if (subObj) {
+      if (areaBadge) {
+        areaBadge.classList.remove('hidden');
+        areaBadge.innerText = areaMachines.length > 0
+          ? `🏭 ${subObj.sub_group} › ${subObj.name} (${areaMachines.length} เครื่อง)`
+          : `🏭 ${subObj.sub_group} › ${subObj.name} (ยังไม่มีข้อมูลเครื่องจักร)`;
+      }
+      if (areaMachines.length > 0) {
+        options.push(`<option value="">-- เลือกเครื่องจักรใน ${escapeHtml(subObj.name)} --</option>`);
+        areaMachines.forEach(m => {
+          options.push(`<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`);
+        });
+      } else {
+        options.push('<option value="__MANUAL__">✏️ ระบุชื่อเครื่องจักรเอง (พื้นที่นี้ยังไม่มีข้อมูลเครื่องจักร)</option>');
+        if (allMachines.length > 0) {
+          const grouped = new Map();
+          allMachines.forEach(m => {
+            const lbl = m.work_area_label || `${m.work_area_main} / ${m.work_area_group} / ${m.work_area_sub}`;
+            if (!grouped.has(lbl)) grouped.set(lbl, []);
+            grouped.get(lbl).push(m);
+          });
+          grouped.forEach((list, lbl) => {
+            options.push(`<optgroup label="เครื่องจักรใน ${escapeHtml(lbl)}">`);
+            list.forEach(m => {
+              options.push(`<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`);
+            });
+            options.push('</optgroup>');
+          });
+        }
+      }
+      if (areaMachines.length > 0) {
+        options.push('<option value="__MANUAL__">✏️ ระบุชื่อเครื่องจักรอื่นเอง</option>');
+      }
+    } else {
+      if (areaBadge) {
+        if (groupVal && areaMachines.length > 0) {
+          areaBadge.classList.remove('hidden');
+          areaBadge.innerText = `🏭 ${groupVal} (${areaMachines.length} เครื่อง)`;
+        } else {
+          areaBadge.classList.add('hidden');
+        }
+      }
+      options.push('<option value="">-- เลือกเครื่องจักร (เชื่อมโยงพื้นที่การทำงานอัตโนมัติ) --</option>');
+      const sourceList = areaMachines.length > 0 ? areaMachines : allMachines;
+      const grouped = new Map();
+      sourceList.forEach(m => {
+        const lbl = m.work_area_label || `${m.work_area_main} / ${m.work_area_group} / ${m.work_area_sub}`;
+        if (!grouped.has(lbl)) grouped.set(lbl, []);
+        grouped.get(lbl).push(m);
+      });
+      grouped.forEach((list, lbl) => {
+        options.push(`<optgroup label="${escapeHtml(lbl)}">`);
+        list.forEach(m => {
+          options.push(`<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`);
+        });
+        options.push('</optgroup>');
+      });
+      options.push('<option value="__MANUAL__">✏️ ระบุชื่อเครื่องจักรเอง</option>');
+    }
+
+    sel.innerHTML = options.join('');
+
+    const desiredId = preserveMachineId !== null ? preserveMachineId : this.requestSelectedMachineId;
+    const validValues = new Set(Array.from(sel.options).map(o => o.value));
+    if (desiredId && validValues.has(desiredId)) {
+      sel.value = desiredId;
+      this.handleRequestMachineSelectChange(desiredId, { skipAreaSync: true });
+    } else if (subObj && areaMachines.length === 0) {
+      sel.value = '__MANUAL__';
+      this.handleRequestMachineSelectChange('__MANUAL__', { skipAreaSync: true });
+    } else {
+      sel.value = '';
+      this.handleRequestMachineSelectChange('', { skipAreaSync: true });
+    }
+  },
+
+  handleRequestMachineSelectChange(machineId, options = {}) {
+    this.requestSelectedMachineId = machineId || '';
+    const posWrap = document.getElementById('reqMachinePositionWrap');
+    const posSel = document.getElementById('reqMachinePosition');
+    const linkedPanel = document.getElementById('reqLinkedMachinePanel');
+    const manualPanel = document.getElementById('reqManualMachinePanel');
+    const manualTagInput = document.getElementById('reqMachineTagManual');
+    const manualCodeSel = document.getElementById('reqLototoCode');
+
+    if (machineId === '__MANUAL__') {
+      this.requestSelectedMachinePosition = '';
+      this.requestSelectedKeyCodes = [];
+      this.requestSelectedAccessories = [];
+      if (posWrap) posWrap.classList.add('hidden');
+      if (linkedPanel) linkedPanel.classList.add('hidden');
+      if (manualPanel) manualPanel.classList.remove('hidden');
+      if (manualTagInput) manualTagInput.required = true;
+      if (manualCodeSel) manualCodeSel.required = true;
+      return;
+    }
+
+    if (posWrap) posWrap.classList.remove('hidden');
+    if (linkedPanel) linkedPanel.classList.remove('hidden');
+    if (manualPanel) manualPanel.classList.add('hidden');
+    if (manualTagInput) manualTagInput.required = false;
+    if (manualCodeSel) manualCodeSel.required = false;
+
+    const machine = (this.machines || []).find(m => m.id === machineId);
+    if (!machine) {
+      this.requestSelectedMachinePosition = '';
+      this.requestSelectedKeyCodes = [];
+      this.requestSelectedAccessories = [];
+      if (posSel) {
+        posSel.innerHTML = '<option value="">-- เลือกเครื่องจักรก่อน --</option>';
+        posSel.disabled = true;
+        posSel.className = 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-slate-100 text-slate-500';
+      }
+      if (linkedPanel) {
+        linkedPanel.innerHTML = `
+          <div class="text-xs text-slate-500 text-center py-2">
+            เลือก <strong>เครื่องจักร</strong> และ <strong>ตำแหน่ง (ช่างซ่อมบำรุง / พนักงานคุมเครื่อง)</strong> เพื่อแสดงรหัสกุญแจและอุปกรณ์เสริมที่เชื่อมโยงอัตโนมัติ
+          </div>
+        `;
+      }
+      return;
+    }
+
+    // Auto-link machine -> Work Area (Section 2) & Responsible Area (Section 1)
+    if (!options.skipAreaSync) {
+      const targetSub = this.findWorkAreaForMachine(machine);
+      const currentGroup = document.getElementById('reqWorkAreaGroup')?.value || '';
+      const currentSubId = document.getElementById('reqWorkAreaSub')?.value || '';
+      const needsAreaSync = currentGroup !== machine.work_area_group || (targetSub && currentSubId !== targetSub.id);
+      if (needsAreaSync) {
+        const matchedResp = (this.responsibleAreas || []).find(a => a.sub_group === machine.work_area_group);
+        const areaSel = document.getElementById('reqArea');
+        if (matchedResp && areaSel) {
+          areaSel.value = matchedResp.name;
+          this.handleRequestResponsibleAreaChange(matchedResp.name, targetSub ? targetSub.id : null, { skipMachineRefresh: true });
+        } else {
+          this.applyLinkedWorkAreaToRequestForm(machine.work_area_main, machine.work_area_group, targetSub ? targetSub.id : null, { skipMachineRefresh: true });
+        }
+        const areaBadge = document.getElementById('reqMachineAreaBadge');
+        if (areaBadge) {
+          areaBadge.classList.remove('hidden');
+          areaBadge.innerText = `🔗 ${machine.work_area_group} › ${machine.work_area_sub}`;
+        }
+      }
+    }
+
+    const mappings = Array.isArray(machine.position_mappings) ? machine.position_mappings : [];
+    const userPos = document.getElementById('reqPosition')?.value || '';
+    const prevPos = this.requestSelectedMachinePosition;
+    const autoPos = mappings.find(pm => prevPos && pm.position_name.toLowerCase() === prevPos.toLowerCase())?.position_name
+      || mappings.find(pm => userPos && pm.position_name.toLowerCase() === userPos.toLowerCase())?.position_name
+      || '';
+
+    if (posSel) {
+      posSel.disabled = mappings.length === 0;
+      posSel.className = mappings.length > 0
+        ? 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white'
+        : 'w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-slate-100 text-slate-500';
+      posSel.innerHTML = [
+        '<option value="">-- เลือกตำแหน่ง (ช่างซ่อมบำรุง / พนักงานคุมเครื่อง) --</option>',
+        ...mappings.map(pm => `<option value="${escapeHtml(pm.position_name)}" ${autoPos === pm.position_name ? 'selected' : ''}>${escapeHtml(pm.position_name)}</option>`)
+      ].join('');
+    }
+
+    this.handleRequestMachinePositionChange(autoPos);
+  },
+
+  handleRequestMachinePositionChange(positionName) {
+    this.requestSelectedMachinePosition = positionName || '';
+    const posSel = document.getElementById('reqMachinePosition');
+    if (posSel && posSel.value !== this.requestSelectedMachinePosition) {
+      posSel.value = this.requestSelectedMachinePosition;
+    }
+
+    const machine = (this.machines || []).find(m => m.id === this.requestSelectedMachineId);
+    if (!machine) return;
+
+    const mapping = (machine.position_mappings || []).find(
+      pm => pm.position_name.toLowerCase() === String(positionName || '').trim().toLowerCase()
+    );
+
+    if (!mapping) {
+      this.requestSelectedKeyCodes = [];
+      this.requestSelectedAccessories = [];
+      this.renderRequestLinkedKeysPanel();
+      return;
+    }
+
+    const nextKeys = [];
+    const seenCodes = new Set();
+    const collectKeys = (labels, keyType, color) => {
+      (labels || []).forEach(label => {
+        const code = extractBaseKeyCode(label);
+        if (!code || seenCodes.has(code)) return;
+        seenCodes.add(code);
+        const eq = this.findEquipmentByBaseCode(code);
+        if (eq && eq.equipment_status === 'AVAILABLE') {
+          nextKeys.push({
+            code: eq.lototo_code,
+            label,
+            key_type: keyType,
+            color
+          });
+        }
+      });
+    };
+
+    collectKeys(mapping.electric_keys, 'ELECTRIC', 'สีฟ้า');
+    collectKeys(mapping.pneumatic_keys, 'PNEUMATIC', 'สีเหลือง');
+
+    this.requestSelectedKeyCodes = nextKeys;
+    this.requestSelectedAccessories = Array.isArray(mapping.accessories) ? [...mapping.accessories] : [];
+    this.renderRequestLinkedKeysPanel();
+  },
+
+  getMachineMappingKeyCatalog(mapping) {
+    const items = [];
+    const seen = new Set();
+    const pushGroup = (labels, keyType, color) => {
+      (labels || []).forEach(label => {
+        const code = extractBaseKeyCode(label);
+        if (!code || seen.has(code)) return;
+        seen.add(code);
+        const eq = this.findEquipmentByBaseCode(code);
+        items.push({
+          code: eq ? eq.lototo_code : code,
+          label,
+          key_type: keyType,
+          color,
+          eq,
+          available: Boolean(eq && eq.equipment_status === 'AVAILABLE')
+        });
+      });
+    };
+    pushGroup(mapping.electric_keys, 'ELECTRIC', 'สีฟ้า');
+    pushGroup(mapping.pneumatic_keys, 'PNEUMATIC', 'สีเหลือง');
+    return items;
+  },
+
+  renderRequestLinkedKeysPanel() {
+    const panel = document.getElementById('reqLinkedMachinePanel');
+    if (!panel) return;
+
+    const machine = (this.machines || []).find(m => m.id === this.requestSelectedMachineId);
+    if (!machine) {
+      panel.innerHTML = `
+        <div class="text-xs text-slate-500 text-center py-2">
+          เลือก <strong>เครื่องจักร</strong> และ <strong>ตำแหน่ง (ช่างซ่อมบำรุง / พนักงานคุมเครื่อง)</strong> เพื่อแสดงรหัสกุญแจและอุปกรณ์เสริมที่เชื่อมโยงอัตโนมัติ
+        </div>
+      `;
+      return;
+    }
+
+    const mappings = Array.isArray(machine.position_mappings) ? machine.position_mappings : [];
+    const mapping = mappings.find(
+      pm => pm.position_name.toLowerCase() === String(this.requestSelectedMachinePosition || '').trim().toLowerCase()
+    );
+
+    if (!mapping) {
+      panel.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="text-xs font-bold text-slate-800">
+              ⚙️ ${escapeHtml(machine.name)}
+              <span class="ml-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
+                🏭 ${escapeHtml(machine.work_area_label || `${machine.work_area_main} / ${machine.work_area_group} / ${machine.work_area_sub}`)}
+              </span>
+            </div>
+          </div>
+          <div class="text-xs text-slate-600">เลือกตำแหน่งเพื่อแสดงรหัสกุญแจและอุปกรณ์เสริมที่เชื่อมโยง:</div>
+          <div class="flex items-center gap-2 flex-wrap">
+            ${mappings.map(pm => `
+              <button
+                type="button"
+                onclick="App.handleRequestMachinePositionChange('${escapeHtml(pm.position_name)}')"
+                class="px-3.5 py-2 text-xs font-bold rounded-xl bg-white hover:bg-amber-50 text-slate-800 border border-slate-300 hover:border-amber-400 shadow-sm transition flex items-center gap-1.5"
+              >
+                <span>${pm.position_name.includes('ช่าง') ? '🔧' : '👷'}</span>
+                <span>${escapeHtml(pm.position_name)}</span>
+                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${(pm.electric_keys || []).length + (pm.pneumatic_keys || []).length} กุญแจ</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const catalog = this.getMachineMappingKeyCatalog(mapping);
+    const electricItems = catalog.filter(k => k.key_type === 'ELECTRIC');
+    const pneumaticItems = catalog.filter(k => k.key_type === 'PNEUMATIC');
+    const availableCount = catalog.filter(k => k.available).length;
+    const selectedCodesSet = new Set(this.requestSelectedKeyCodes.map(k => extractBaseKeyCode(k.code)));
+    const selectedCount = catalog.filter(k => selectedCodesSet.has(extractBaseKeyCode(k.code))).length;
+    const allAvailableSelected = availableCount > 0 && selectedCount === availableCount;
+    const defaultAccessories = Array.isArray(mapping.accessories) ? mapping.accessories : [];
+    const selectedAccSet = new Set(this.requestSelectedAccessories.map(a => a.toLowerCase()));
+    const prevExtraVal = document.getElementById('reqAccessoriesExtra')?.value || '';
+
+    const renderKeyCard = (item) => {
+      const isChecked = selectedCodesSet.has(extractBaseKeyCode(item.code));
+      const isElectric = item.key_type === 'ELECTRIC';
+      const hasMainPower = /\(Main Power\)/i.test(item.label);
+      const accentBorder = !item.available
+        ? 'border-rose-200 bg-rose-50/40 opacity-75 cursor-not-allowed'
+        : isChecked
+          ? (isElectric ? 'border-sky-400 bg-sky-50/70 ring-1 ring-sky-300' : 'border-amber-400 bg-amber-50/80 ring-1 ring-amber-300')
+          : 'border-slate-200 bg-white hover:border-slate-300';
+
+      const statusBadge = !item.eq
+        ? '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">ยังไม่พบในคลัง</span>'
+        : item.available
+          ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">พร้อมใช้งาน</span>'
+          : `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200">ไม่ว่าง (${escapeHtml(item.eq.equipment_status)})${item.eq.current_borrower_name ? ` • ${escapeHtml(item.eq.current_borrower_name)}` : ''}</span>`;
+
+      return `
+        <label class="flex items-center justify-between gap-2 p-2.5 rounded-xl border transition ${item.available ? 'cursor-pointer' : ''} ${accentBorder}">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <input
+              type="checkbox"
+              ${isChecked ? 'checked' : ''}
+              ${item.available ? '' : 'disabled'}
+              onchange="App.toggleRequestLinkedKey('${escapeHtml(item.code)}', '${escapeHtml(item.label)}', '${escapeHtml(item.key_type)}', '${escapeHtml(item.color)}', this.checked)"
+              class="w-4 h-4 rounded ${isElectric ? 'text-sky-600 focus:ring-sky-500' : 'text-amber-500 focus:ring-amber-500'} shrink-0"
+            >
+            <span class="w-2.5 h-2.5 rounded-full shrink-0 ${isElectric ? 'bg-sky-500' : 'bg-amber-400 border border-amber-500'}"></span>
+            <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
+              <span class="font-mono font-extrabold text-xs md:text-sm text-slate-900">${escapeHtml(item.code)}</span>
+              ${hasMainPower ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200">Main Power</span>' : ''}
+            </div>
+          </div>
+          <div class="shrink-0">${statusBadge}</div>
+        </label>
+      `;
+    };
+
+    panel.innerHTML = `
+      <div class="space-y-3.5">
+        <!-- Linked Summary Strip -->
+        <div class="flex items-center justify-between gap-2 flex-wrap pb-2.5 border-b border-slate-200">
+          <div class="flex items-center gap-1.5 flex-wrap text-xs">
+            <span class="font-bold text-slate-800">🔗 ${escapeHtml(machine.name)}</span>
+            <span class="px-2 py-0.5 rounded-full font-bold bg-slate-900 text-white text-[11px]">${escapeHtml(mapping.position_name)}</span>
+            <span class="px-2 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-900 border border-amber-200 text-[10px]">
+              🏭 ${escapeHtml(machine.work_area_label || `${machine.work_area_main} / ${machine.work_area_group} / ${machine.work_area_sub}`)}
+            </span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${selectedCount > 0 ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-rose-100 text-rose-700 border border-rose-200'}">
+              เลือกกุญแจ ${selectedCount}/${catalog.length} ดอก
+            </span>
+            ${availableCount > 0 ? `
+              <button type="button" onclick="App.toggleAllRequestLinkedKeys()" class="text-[11px] font-bold text-sky-700 hover:underline">
+                ${allAvailableSelected ? 'ล้างทั้งหมด' : 'เลือกที่ว่างทั้งหมด'}
+              </button>
+            ` : ''}
+          </div>
+        </div>
+
+        <!-- Electric Keys (Blue) & Pneumatic Keys (Yellow) -->
+        <div class="grid grid-cols-1 ${pneumaticItems.length > 0 ? 'md:grid-cols-2' : ''} gap-3">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <div class="text-xs font-bold text-sky-900 flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-full bg-sky-500 inline-block"></span>
+                <span>กุญแจไฟฟ้า (สีฟ้า)</span>
+              </div>
+              <span class="text-[10px] font-semibold text-slate-500">${electricItems.length} รหัส</span>
+            </div>
+            ${electricItems.length === 0 ? `
+              <div class="p-3 rounded-xl border border-dashed border-slate-200 bg-white text-[11px] text-slate-400 italic text-center">
+                ไม่มีกุญแจไฟฟ้าสำหรับตำแหน่งนี้
+              </div>
+            ` : `
+              <div class="space-y-1.5">
+                ${electricItems.map(renderKeyCard).join('')}
+              </div>
+            `}
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <div class="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-full bg-amber-400 border border-amber-500 inline-block"></span>
+                <span>กุญแจลม (สีเหลือง)</span>
+              </div>
+              <span class="text-[10px] font-semibold text-slate-500">${pneumaticItems.length} รหัส</span>
+            </div>
+            ${pneumaticItems.length === 0 ? `
+              <div class="p-2.5 rounded-xl border border-dashed border-slate-200 bg-white/70 text-[11px] text-slate-400 italic">
+                ไม่มีกุญแจลมสำหรับเครื่องจักรและตำแหน่งนี้
+              </div>
+            ` : `
+              <div class="space-y-1.5">
+                ${pneumaticItems.map(renderKeyCard).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+
+        ${availableCount === 0 ? `
+          <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+            ⚠️ กุญแจทุกดอกของชุดนี้กำลังถูกใช้งานอยู่ในขณะนี้ กรุณารอรับคืนกุญแจก่อน หรือเลือกเครื่องจักร/รหัสกุญแจอื่น
+          </div>
+        ` : ''}
+
+        <!-- Linked Accessories -->
+        <div class="pt-2.5 border-t border-slate-200 space-y-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="text-xs font-bold text-slate-800">🏷️ อุปกรณ์เสริม</div>
+            <span class="text-[10px] text-slate-500">${defaultAccessories.length > 0 ? `เชื่อมโยงอัตโนมัติ ${defaultAccessories.length} รายการ` : 'ไม่มีอุปกรณ์เสริมบังคับ'}</span>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap">
+            ${defaultAccessories.length > 0 ? defaultAccessories.map(acc => {
+              const checked = selectedAccSet.has(acc.toLowerCase());
+              return `
+                <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${checked ? 'bg-violet-50 border-violet-300 text-violet-900' : 'bg-white border-slate-200 text-slate-500'}">
+                  <input
+                    type="checkbox"
+                    ${checked ? 'checked' : ''}
+                    onchange="App.toggleRequestLinkedAccessory('${escapeHtml(acc)}', this.checked)"
+                    class="w-3.5 h-3.5 rounded text-violet-600 focus:ring-violet-500"
+                  >
+                  <span>🏷️ ${escapeHtml(acc)}</span>
+                </label>
+              `;
+            }).join('') : `
+              <span class="text-xs text-slate-400 italic">ไม่มีอุปกรณ์เสริมที่กำหนดไว้</span>
+            `}
+            <input
+              type="text"
+              id="reqAccessoriesExtra"
+              value="${escapeHtml(prevExtraVal)}"
+              placeholder="เพิ่มอุปกรณ์เสริมอื่น (ถ้ามี)..."
+              class="flex-1 min-w-[180px] px-3 py-1.5 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+            >
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  toggleRequestLinkedKey(code, label, keyType, color, isChecked) {
+    const targetCode = extractBaseKeyCode(code);
+    if (isChecked) {
+      if (!this.requestSelectedKeyCodes.some(k => extractBaseKeyCode(k.code) === targetCode)) {
+        this.requestSelectedKeyCodes.push({ code, label, key_type: keyType, color });
+      }
+    } else {
+      this.requestSelectedKeyCodes = this.requestSelectedKeyCodes.filter(
+        k => extractBaseKeyCode(k.code) !== targetCode
+      );
+    }
+    this.renderRequestLinkedKeysPanel();
+  },
+
+  toggleAllRequestLinkedKeys() {
+    const machine = (this.machines || []).find(m => m.id === this.requestSelectedMachineId);
+    if (!machine) return;
+    const mapping = (machine.position_mappings || []).find(
+      pm => pm.position_name.toLowerCase() === String(this.requestSelectedMachinePosition || '').trim().toLowerCase()
+    );
+    if (!mapping) return;
+
+    const catalog = this.getMachineMappingKeyCatalog(mapping);
+    const availableItems = catalog.filter(k => k.available);
+    const selectedSet = new Set(this.requestSelectedKeyCodes.map(k => extractBaseKeyCode(k.code)));
+    const allSelected = availableItems.length > 0 && availableItems.every(k => selectedSet.has(extractBaseKeyCode(k.code)));
+
+    if (allSelected) {
+      this.requestSelectedKeyCodes = [];
+    } else {
+      this.requestSelectedKeyCodes = availableItems.map(k => ({
+        code: k.code,
+        label: k.label,
+        key_type: k.key_type,
+        color: k.color
+      }));
+    }
+    this.renderRequestLinkedKeysPanel();
+  },
+
+  toggleRequestLinkedAccessory(label, isChecked) {
+    const target = String(label || '').trim();
+    if (!target) return;
+    if (isChecked) {
+      if (!this.requestSelectedAccessories.some(a => a.toLowerCase() === target.toLowerCase())) {
+        this.requestSelectedAccessories.push(target);
+      }
+    } else {
+      this.requestSelectedAccessories = this.requestSelectedAccessories.filter(
+        a => a.toLowerCase() !== target.toLowerCase()
+      );
+    }
+    this.renderRequestLinkedKeysPanel();
   },
 
   updateRequestWorkAreaPreview() {
@@ -2871,6 +3536,73 @@ const App = {
       return;
     }
 
+    const isManualMachine = this.requestSelectedMachineId === '__MANUAL__';
+    const selectedMachine = !isManualMachine
+      ? (this.machines || []).find(m => m.id === this.requestSelectedMachineId)
+      : null;
+
+    let code = '';
+    let lototoCodesPayload = [];
+    let tag = '';
+    let eqName = '';
+    let machineId = null;
+    let machinePosition = null;
+    let accessoriesList = [];
+
+    if (isManualMachine) {
+      tag = (document.getElementById('reqMachineTagManual')?.value || '').trim();
+      code = (document.getElementById('reqLototoCode')?.value || '').trim();
+      if (!tag) {
+        this.showToast('กรุณาระบุชื่อเครื่องจักรก่อนบันทึก', 'info');
+        document.getElementById('reqMachineTagManual')?.focus();
+        return;
+      }
+      if (!code) {
+        this.showToast('กรุณาเลือกรหัสกุญแจ LOTOTO ก่อนบันทึก', 'info');
+        document.getElementById('reqLototoCode')?.focus();
+        return;
+      }
+      const targetEq = this.equipment.find(eq => eq.lototo_code === code);
+      eqName = targetEq ? targetEq.name : code;
+      const manualAcc = splitKeyInputList(document.getElementById('reqManualAccessories')?.value || '');
+      accessoriesList = manualAcc;
+    } else {
+      if (!selectedMachine) {
+        this.showToast('กรุณาเลือกเครื่องจักร หรือเลือก "ระบุชื่อเครื่องจักรเอง"', 'info');
+        document.getElementById('reqMachineSelect')?.focus();
+        return;
+      }
+      if (!this.requestSelectedMachinePosition) {
+        this.showToast('กรุณาเลือกตำแหน่ง (ช่างซ่อมบำรุง หรือ พนักงานคุมเครื่อง) เพื่อเชื่อมโยงชุดกุญแจ', 'info');
+        document.getElementById('reqMachinePosition')?.focus();
+        return;
+      }
+      if (!Array.isArray(this.requestSelectedKeyCodes) || this.requestSelectedKeyCodes.length === 0) {
+        this.showToast('กรุณาเลือกรหัสกุญแจที่พร้อมใช้งานอย่างน้อย 1 ดอก', 'info');
+        return;
+      }
+      machineId = selectedMachine.id;
+      machinePosition = this.requestSelectedMachinePosition;
+      tag = selectedMachine.name;
+      lototoCodesPayload = this.requestSelectedKeyCodes.map(k => ({
+        code: k.code,
+        label: k.label,
+        key_type: k.key_type,
+        color: k.color
+      }));
+      code = lototoCodesPayload[0].code;
+      eqName = lototoCodesPayload.map(k => k.label).join(', ');
+      const extraAcc = splitKeyInputList(document.getElementById('reqAccessoriesExtra')?.value || '');
+      const accSeen = new Set();
+      [...(this.requestSelectedAccessories || []), ...extraAcc].forEach(item => {
+        const key = item.toLowerCase();
+        if (!accSeen.has(key)) {
+          accSeen.add(key);
+          accessoriesList.push(item);
+        }
+      });
+    }
+
     const btn = document.getElementById('submitReqBtn');
     if (btn) {
       btn.disabled = true;
@@ -2881,12 +3613,8 @@ const App = {
       const name = document.getElementById('reqName').value;
       const position = document.getElementById('reqPosition').value;
       const area = document.getElementById('reqArea').value;
-      const code = document.getElementById('reqLototoCode').value;
-      const tag = document.getElementById('reqMachineTag').value;
       const desc = document.getElementById('reqWorkDesc').value;
 
-      const targetEq = this.equipment.find(eq => eq.lototo_code === code);
-      const eqName = targetEq ? targetEq.name : code;
       const borrowerSignature = SignaturePadManager.getDataUrl('borrowerSignatureCanvas');
       const authorizerSignature = SignaturePadManager.getDataUrl('authorizerSignatureCanvas');
       const authorizerUser = this.approvers.find(u => u.id === authorizerId) || null;
@@ -2898,8 +3626,12 @@ const App = {
         position,
         responsible_area: area,
         lototo_code: code,
+        lototo_codes: lototoCodesPayload,
         equipment_name: eqName,
         target_machine_tag: tag,
+        machine_id: machineId,
+        machine_position: machinePosition,
+        accessories: accessoriesList,
         work_area_id: workAreaSubId || null,
         work_area_main: workAreaMain || null,
         work_area_group: workAreaGroup || null,
@@ -2940,6 +3672,9 @@ const App = {
   openRequestForEquipment(code) {
     this.navigateTo('request');
     setTimeout(() => {
+      const machineSel = document.getElementById('reqMachineSelect');
+      if (machineSel) machineSel.value = '__MANUAL__';
+      this.handleRequestMachineSelectChange('__MANUAL__', { skipAreaSync: true });
       const select = document.getElementById('reqLototoCode');
       if (select) {
         select.value = code;
@@ -3659,11 +4394,13 @@ const App = {
                       <tr class="hover:bg-slate-50/80 transition align-top">
                         <td class="py-3 px-3">
                           <div class="font-mono font-extrabold text-amber-800">🔐 ${escapeHtml(req.lototo_code)}</div>
-                          <div class="text-[11px] text-slate-700 font-medium">${escapeHtml(req.equipment_name)}</div>
+                          ${Array.isArray(req.lototo_codes) && req.lototo_codes.length > 0 ? `<div class="mt-1">${this.renderRequestKeysBadgesHtml(req)}</div>` : `<div class="text-[11px] text-slate-700 font-medium">${escapeHtml(req.equipment_name)}</div>`}
+                          ${req.accessories ? `<div class="mt-1"><span class="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-50 text-violet-800 border border-violet-200">🏷️ อุปกรณ์เสริม: ${escapeHtml(req.accessories)}</span></div>` : ''}
                           <div class="font-mono text-[10px] text-slate-400 mt-0.5">${escapeHtml(req.request_number)}</div>
                         </td>
                         <td class="py-3 px-3">
                           <div class="font-bold text-slate-800">${escapeHtml(req.target_machine_tag)}</div>
+                          ${req.machine_position ? `<div class="text-[10px] font-semibold text-slate-600 mt-0.5">ชุดกุญแจ: ${escapeHtml(req.machine_position)}</div>` : ''}
                           ${req.work_area_label ? `<div class="text-[11px] text-amber-800 font-semibold mt-0.5">🏭 ${escapeHtml(req.work_area_label)}</div>` : ''}
                           <div class="text-[11px] text-slate-500 line-clamp-1">${escapeHtml(req.work_description)}</div>
                         </td>
@@ -3831,8 +4568,11 @@ const App = {
                       </div>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600">
                       <div>📍 พื้นที่รับผิดชอบ: <span>${escapeHtml(req.responsible_area)}</span></div>
+                      ${req.machine_position ? `<div>👷 ตำแหน่งชุดกุญแจ: <strong class="text-slate-800">${escapeHtml(req.machine_position)}</strong></div>` : ''}
+                      ${req.accessories ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-violet-50 text-violet-900 border border-violet-200 text-[11px] font-semibold">🏷️ อุปกรณ์เสริม: ${escapeHtml(req.accessories)}</span>` : ''}
+                      ${Array.isArray(req.lototo_codes) && req.lototo_codes.length > 0 ? `<div class="w-full pt-0.5">${this.renderRequestKeysBadgesHtml(req)}</div>` : ''}
                       ${energies.length > 0 ? `
                         <div class="flex items-center gap-1 flex-wrap">
                           ${energies.map(e => `<span class="bg-white border border-slate-200 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-medium">⚡ ${escapeHtml(e)}</span>`).join('')}
@@ -4511,9 +5251,10 @@ const App = {
           <div>เลขที่คำขอ: <strong class="font-mono text-slate-800">${escapeHtml(req.request_number)}</strong></div>
           <div>รหัสกุญแจ LOTOTO: <strong class="font-mono text-amber-800">${escapeHtml(req.lototo_code)}</strong> (${escapeHtml(req.equipment_name)})</div>
           <div>ผู้ขอยืม: <strong>${escapeHtml(req.name)}</strong> (${escapeHtml(req.position)})</div>
-          <div>เครื่องจักร: <strong>${escapeHtml(req.target_machine_tag)}</strong></div>
+          <div>เครื่องจักร: <strong>${escapeHtml(req.target_machine_tag)}</strong>${req.machine_position ? ` <span class="text-slate-500">(${escapeHtml(req.machine_position)})</span>` : ''}</div>
           <div>เวลายืมกุญแจ: <strong class="text-slate-800">${new Date(req.start_time).toLocaleString('th-TH')}</strong></div>
           ${req.work_area_label ? `<div>พื้นที่การทำงาน: <strong class="text-amber-800">${escapeHtml(req.work_area_label)}</strong></div>` : ''}
+          ${req.accessories ? `<div class="sm:col-span-2">อุปกรณ์เสริม: <strong class="text-violet-800">🏷️ ${escapeHtml(req.accessories)}</strong></div>` : ''}
         </div>
 
         ${action === 'RETURN' ? `
@@ -4869,11 +5610,13 @@ const App = {
             <div>พื้นที่รับผิดชอบ: <strong>${escapeHtml(req.responsible_area)}</strong></div>
           </div>
 
-          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1">
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5">
             <div class="font-bold text-sm text-slate-800">ข้อมูลอุปกรณ์ LOTOTO & เครื่องจักร</div>
-            <div>รหัส LOTOTO: <strong class="font-mono text-amber-700">${escapeHtml(req.lototo_code)}</strong> (${escapeHtml(req.equipment_name)})</div>
             <div>พื้นที่การทำงาน: <strong>${escapeHtml(req.work_area_label || '-')}</strong></div>
-            <div>เครื่องจักร / จุดติดตั้ง: <strong>${escapeHtml(req.target_machine_tag)}</strong></div>
+            <div>เครื่องจักร / จุดติดตั้ง: <strong>${escapeHtml(req.target_machine_tag)}</strong>${req.machine_position ? ` <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold ml-1">${escapeHtml(req.machine_position)}</span>` : ''}</div>
+            <div>รหัสกุญแจ LOTOTO: <strong class="font-mono text-amber-700">${escapeHtml(req.lototo_code)}</strong></div>
+            ${Array.isArray(req.lototo_codes) && req.lototo_codes.length > 0 ? `<div class="pt-0.5">${this.renderRequestKeysBadgesHtml(req)}</div>` : `<div class="text-slate-500">อุปกรณ์: ${escapeHtml(req.equipment_name)}</div>`}
+            ${req.accessories ? `<div>อุปกรณ์เสริม: <strong class="text-violet-800">🏷️ ${escapeHtml(req.accessories)}</strong></div>` : ''}
             <div>รายละเอียดงาน: <strong>${escapeHtml(req.work_description)}</strong></div>
             ${Array.isArray(req.energy_types) && req.energy_types.length > 0 ? `<div>ชนิดพลังงานอันตราย: <strong>${escapeHtml(req.energy_types.join(', '))}</strong></div>` : ''}
           </div>
@@ -5379,13 +6122,468 @@ const App = {
       const select = document.getElementById('reqLototoCode');
       if (select) {
         select.innerHTML = this.buildEquipmentSelectOptionsHtml(res.equipment.lototo_code);
-        select.value = res.equipment.lototo_code;
-        this.handleEquipmentSelectChange(res.equipment.lototo_code);
-      } else {
-        this.renderRequestForm(document.getElementById('mainContent'), res.equipment.lototo_code);
+        if (this.requestSelectedMachineId === '__MANUAL__') {
+          select.value = res.equipment.lototo_code;
+          this.handleEquipmentSelectChange(res.equipment.lototo_code);
+        }
+      }
+      if (this.requestSelectedMachineId && this.requestSelectedMachineId !== '__MANUAL__') {
+        this.renderRequestLinkedKeysPanel();
       }
     } else {
       this.renderDashboard(document.getElementById('mainContent'));
+    }
+  },
+
+  renderRequestKeysBadgesHtml(req) {
+    const keys = Array.isArray(req && req.lototo_codes) && req.lototo_codes.length > 0
+      ? req.lototo_codes
+      : [];
+    if (keys.length === 0) {
+      return `
+        <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">
+          ${escapeHtml((req && req.lototo_code) || '-')}
+        </span>
+      `;
+    }
+    return `
+      <div class="flex items-center gap-1 flex-wrap">
+        ${keys.map(k => {
+          const isPneumatic = k.key_type === 'PNEUMATIC' || k.color === 'สีเหลือง' || k.category === 'กุญแจลม';
+          const cls = isPneumatic
+            ? 'bg-amber-50 text-amber-900 border-amber-300'
+            : 'bg-sky-50 text-sky-900 border-sky-300';
+          const dotCls = isPneumatic ? 'bg-amber-400 border border-amber-500' : 'bg-sky-500';
+          return `
+            <span class="inline-flex items-center gap-1 font-mono text-[11px] font-bold px-2 py-0.5 rounded-lg border ${cls}">
+              <span class="w-2 h-2 rounded-full ${dotCls} shrink-0"></span>
+              <span>${escapeHtml(k.label || k.code)}</span>
+            </span>
+          `;
+        }).join('')}
+      </div>
+    `;
+  },
+
+  buildWorkAreaSelectOptionsForMachine(selectedWorkAreaId = '') {
+    const hierarchy = this.getWorkAreaHierarchy();
+    const options = ['<option value="">-- เลือกพื้นที่ย่อยที่เครื่องจักรสังกัด --</option>'];
+    hierarchy.forEach(main => {
+      (main.groups || []).forEach(group => {
+        const subs = group.sub_areas || [];
+        if (subs.length === 0) return;
+        options.push(`<optgroup label="${escapeHtml(main.label)} › ${escapeHtml(group.label)}">`);
+        subs.forEach(sub => {
+          const sel = selectedWorkAreaId === sub.id ? 'selected' : '';
+          options.push(`<option value="${escapeHtml(sub.id)}" ${sel}>${escapeHtml(group.label)} › ${escapeHtml(sub.name)}</option>`);
+        });
+        options.push('</optgroup>');
+      });
+    });
+    return options.join('');
+  },
+
+  renderManageMachinesModalList() {
+    const filterId = this.manageMachinesAreaFilter || 'ALL';
+    const allMachines = Array.isArray(this.machines) ? this.machines : [];
+    const filtered = filterId === 'ALL'
+      ? allMachines
+      : this.getMachinesForWorkArea('', filterId);
+
+    if (filtered.length === 0) {
+      return `
+        <div class="text-center py-6 px-4 border-2 border-dashed border-slate-200 rounded-xl bg-slate-50/60">
+          <div class="text-xs font-semibold text-slate-500">ยังไม่มีข้อมูลเครื่องจักรในพื้นที่ที่เลือก</div>
+          <div class="text-[11px] text-slate-400 mt-1">กรอกข้อมูลเครื่องจักร ตำแหน่ง รหัสกุญแจ และอุปกรณ์เสริมด้านบนเพื่อเพิ่มเข้าระบบ</div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="space-y-3 max-h-80 overflow-y-auto pr-0.5">
+        ${filtered.map((m, idx) => {
+          const mappings = Array.isArray(m.position_mappings) ? m.position_mappings : [];
+          return `
+            <div class="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
+              <div class="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-2 min-w-0 flex-wrap">
+                  <span class="w-5 h-5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold flex items-center justify-center shrink-0">${idx + 1}</span>
+                  <span class="font-bold text-slate-800 text-xs md:text-sm">${escapeHtml(m.name)}</span>
+                  <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200">
+                    🏭 ${escapeHtml(m.work_area_label || `${m.work_area_main} / ${m.work_area_group} / ${m.work_area_sub}`)}
+                  </span>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" onclick="App.startEditMachine('${escapeHtml(m.id)}')" class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition">
+                    ✏️ แก้ไข
+                  </button>
+                  <button type="button" onclick="App.openDeleteMachineModal('${escapeHtml(m.id)}')" class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition">
+                    🗑️ ลบ
+                  </button>
+                </div>
+              </div>
+              <div class="p-3 space-y-2">
+                ${mappings.map(pm => `
+                  <div class="p-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 space-y-1.5 text-xs">
+                    <div class="font-bold text-slate-800">${pm.position_name.includes('ช่าง') ? '🔧' : '👷'} ${escapeHtml(pm.position_name)}</div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      ${(pm.electric_keys || []).map(k => `
+                        <span class="inline-flex items-center gap-1 font-mono text-[11px] font-bold px-2 py-0.5 rounded-lg bg-sky-50 text-sky-900 border border-sky-200">
+                          <span class="w-2 h-2 rounded-full bg-sky-500"></span>${escapeHtml(k)}
+                        </span>
+                      `).join('')}
+                      ${(pm.pneumatic_keys || []).map(k => `
+                        <span class="inline-flex items-center gap-1 font-mono text-[11px] font-bold px-2 py-0.5 rounded-lg bg-amber-50 text-amber-900 border border-amber-300">
+                          <span class="w-2 h-2 rounded-full bg-amber-400 border border-amber-500"></span>${escapeHtml(k)}
+                        </span>
+                      `).join('')}
+                      ${(pm.accessories || []).map(a => `
+                        <span class="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-lg bg-violet-50 text-violet-900 border border-violet-200">
+                          🏷️ ${escapeHtml(a)}
+                        </span>
+                      `).join('')}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  },
+
+  showManageMachinesModal(filterWorkAreaId = null) {
+    if (!this.isAdmin()) {
+      this.showToast('เฉพาะ Admin เท่านั้นที่สามารถจัดการข้อมูลเครื่องจักรและชุดกุญแจได้', 'info');
+      return;
+    }
+
+    this.editingMachineId = null;
+    this.manageMachinesAreaFilter = filterWorkAreaId || 'ALL';
+    const defaultAreaId = filterWorkAreaId
+      || this.workAreas.find(w => w.sub_group === 'PD1 Pack' && normalizeAreaMatchKey(w.name) === 'LINEICE')?.id
+      || this.workAreas[0]?.id
+      || '';
+
+    document.getElementById('manageMachinesModal')?.remove();
+    const modal = document.createElement('div');
+    modal.className = 'fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop';
+    modal.id = 'manageMachinesModal';
+
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl p-6 max-w-3xl w-full shadow-2xl modal-content-animated space-y-4 max-h-[92vh] overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div>
+            <h3 class="font-bold text-slate-800 text-base">⚙️ จัดการข้อมูลเครื่องจักร ตำแหน่ง รหัสกุญแจ และอุปกรณ์เสริม</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">เชื่อมโยงเครื่องจักรกับพื้นที่ทำงาน (PD1 / PD2) และรหัสกุญแจจะถูกเพิ่มเข้าคลังอุปกรณ์อัตโนมัติ</p>
+          </div>
+          <button type="button" onclick="document.getElementById('manageMachinesModal').remove()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+
+        <!-- Add / Edit Machine Form -->
+        <form id="machineEditorForm" class="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3" onsubmit="App.handleSaveMachineForm(event)">
+          <div class="flex items-center justify-between gap-2">
+            <div id="machineFormTitle" class="text-xs font-extrabold text-slate-800">➕ เพิ่มเครื่องจักรใหม่</div>
+            <button type="button" id="cancelEditMachineBtn" onclick="App.cancelEditMachine()" class="hidden px-2.5 py-1 text-[11px] font-semibold bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg">
+              ยกเลิกการแก้ไข
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อเครื่องจักร <span class="text-red-500">*</span></label>
+              <input type="text" id="machineFormName" required maxlength="150" placeholder="เช่น Weight checker Line Ice" class="w-full px-3 py-2 text-xs md:text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่ทำงานที่เชื่อมโยง <span class="text-red-500">*</span></label>
+              <select id="machineFormWorkAreaId" required class="w-full px-3 py-2 text-xs md:text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                ${this.buildWorkAreaSelectOptionsForMachine(defaultAreaId)}
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <!-- Maintenance Technician Mapping -->
+            <div class="p-3 rounded-xl border border-sky-200 bg-white space-y-2">
+              <div class="text-xs font-bold text-slate-800">🔧 ตำแหน่ง: ช่างซ่อมบำรุง</div>
+              <div>
+                <label class="block text-[11px] font-semibold text-sky-900 mb-1">🔵 กุญแจไฟฟ้า สีฟ้า (คั่นด้วย , หรือขึ้นบรรทัดใหม่)</label>
+                <input type="text" id="machineMaintElectric" placeholder="เช่น E 191 (Main Power), E 272, E 188" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 font-mono">
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-amber-900 mb-1">🟡 กุญแจลม สีเหลือง (ถ้ามี)</label>
+                <input type="text" id="machineMaintPneumatic" placeholder="เช่น V 66, V 102" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 font-mono">
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-violet-900 mb-1">🏷️ อุปกรณ์เสริม (ถ้ามี)</label>
+                <input type="text" id="machineMaintAccessories" placeholder="เช่น ป้าย" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-violet-500">
+              </div>
+            </div>
+
+            <!-- Machine Operator Mapping -->
+            <div class="p-3 rounded-xl border border-amber-200 bg-white space-y-2">
+              <div class="text-xs font-bold text-slate-800">👷 ตำแหน่ง: พนักงานคุมเครื่อง</div>
+              <div>
+                <label class="block text-[11px] font-semibold text-sky-900 mb-1">🔵 กุญแจไฟฟ้า สีฟ้า (คั่นด้วย , หรือขึ้นบรรทัดใหม่)</label>
+                <input type="text" id="machineOpElectric" placeholder="เช่น E 272, E 188" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 font-mono">
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-amber-900 mb-1">🟡 กุญแจลม สีเหลือง (ถ้ามี)</label>
+                <input type="text" id="machineOpPneumatic" placeholder="เช่น V 102" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 font-mono">
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-violet-900 mb-1">🏷️ อุปกรณ์เสริม (ถ้ามี)</label>
+                <input type="text" id="machineOpAccessories" placeholder="เช่น ป้าย" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-violet-500">
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-end gap-2">
+            <button type="submit" id="saveMachineFormBtn" class="px-4 py-2 text-xs font-bold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-xl shadow transition">
+              + เพิ่มเครื่องจักร
+            </button>
+          </div>
+        </form>
+
+        <!-- Machine List Filter & Cards -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="text-xs font-bold text-slate-700">รายการเครื่องจักรในระบบ (<span id="manageMachinesCount">${(this.machines || []).length}</span> เครื่อง)</div>
+            <select id="manageMachinesAreaFilterSelect" onchange="App.setManageMachinesAreaFilter(this.value)" class="px-2.5 py-1 text-xs rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold">
+              <option value="ALL" ${this.manageMachinesAreaFilter === 'ALL' ? 'selected' : ''}>ทุกพื้นที่การทำงาน</option>
+              ${this.workAreas.map(w => `<option value="${escapeHtml(w.id)}" ${this.manageMachinesAreaFilter === w.id ? 'selected' : ''}>${escapeHtml(w.sub_group)} › ${escapeHtml(w.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div id="manageMachinesListContainer">
+            ${this.renderManageMachinesModalList()}
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-2 border-t border-slate-100">
+          <button type="button" onclick="document.getElementById('manageMachinesModal').remove()" class="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800">
+            เสร็จสิ้น
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+  },
+
+  setManageMachinesAreaFilter(areaId) {
+    this.manageMachinesAreaFilter = areaId || 'ALL';
+    const listEl = document.getElementById('manageMachinesListContainer');
+    if (listEl) listEl.innerHTML = this.renderManageMachinesModalList();
+    if (!this.editingMachineId && areaId && areaId !== 'ALL') {
+      const formAreaSel = document.getElementById('machineFormWorkAreaId');
+      if (formAreaSel) formAreaSel.value = areaId;
+    }
+  },
+
+  startEditMachine(machineId) {
+    const machine = (this.machines || []).find(m => m.id === machineId);
+    if (!machine) return;
+    this.editingMachineId = machine.id;
+
+    const areaObj = this.findWorkAreaForMachine(machine);
+    const maint = (machine.position_mappings || []).find(pm => pm.position_name.includes('ช่าง'));
+    const op = (machine.position_mappings || []).find(pm => pm.position_name.includes('พนักงาน'));
+
+    const titleEl = document.getElementById('machineFormTitle');
+    const cancelBtn = document.getElementById('cancelEditMachineBtn');
+    const saveBtn = document.getElementById('saveMachineFormBtn');
+    if (titleEl) titleEl.innerText = `✏️ แก้ไขเครื่องจักร: ${machine.name}`;
+    if (cancelBtn) cancelBtn.classList.remove('hidden');
+    if (saveBtn) saveBtn.innerText = '✓ บันทึกการแก้ไข';
+
+    const setVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.value = val || '';
+    };
+    setVal('machineFormName', machine.name);
+    if (areaObj) setVal('machineFormWorkAreaId', areaObj.id);
+    setVal('machineMaintElectric', maint ? (maint.electric_keys || []).join(', ') : '');
+    setVal('machineMaintPneumatic', maint ? (maint.pneumatic_keys || []).join(', ') : '');
+    setVal('machineMaintAccessories', maint ? (maint.accessories || []).join(', ') : '');
+    setVal('machineOpElectric', op ? (op.electric_keys || []).join(', ') : '');
+    setVal('machineOpPneumatic', op ? (op.pneumatic_keys || []).join(', ') : '');
+    setVal('machineOpAccessories', op ? (op.accessories || []).join(', ') : '');
+
+    document.getElementById('machineFormName')?.focus();
+  },
+
+  cancelEditMachine() {
+    this.editingMachineId = null;
+    const titleEl = document.getElementById('machineFormTitle');
+    const cancelBtn = document.getElementById('cancelEditMachineBtn');
+    const saveBtn = document.getElementById('saveMachineFormBtn');
+    if (titleEl) titleEl.innerText = '➕ เพิ่มเครื่องจักรใหม่';
+    if (cancelBtn) cancelBtn.classList.add('hidden');
+    if (saveBtn) saveBtn.innerText = '+ เพิ่มเครื่องจักร';
+
+    ['machineFormName', 'machineMaintElectric', 'machineMaintPneumatic', 'machineMaintAccessories', 'machineOpElectric', 'machineOpPneumatic', 'machineOpAccessories'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+  },
+
+  async handleSaveMachineForm(e) {
+    e.preventDefault();
+    if (!this.isAdmin()) return;
+
+    const name = (document.getElementById('machineFormName')?.value || '').trim();
+    const workAreaId = document.getElementById('machineFormWorkAreaId')?.value || '';
+    if (!name || !workAreaId) {
+      this.showToast('กรุณาระบุชื่อเครื่องจักรและพื้นที่ทำงานที่เชื่อมโยง', 'info');
+      return;
+    }
+
+    const positionMappings = [];
+    const maintElectric = splitKeyInputList(document.getElementById('machineMaintElectric')?.value);
+    const maintPneumatic = splitKeyInputList(document.getElementById('machineMaintPneumatic')?.value);
+    const maintAcc = splitKeyInputList(document.getElementById('machineMaintAccessories')?.value);
+    if (maintElectric.length > 0 || maintPneumatic.length > 0) {
+      positionMappings.push({
+        position_name: 'ช่างซ่อมบำรุง',
+        electric_keys: maintElectric,
+        pneumatic_keys: maintPneumatic,
+        accessories: maintAcc
+      });
+    }
+
+    const opElectric = splitKeyInputList(document.getElementById('machineOpElectric')?.value);
+    const opPneumatic = splitKeyInputList(document.getElementById('machineOpPneumatic')?.value);
+    const opAcc = splitKeyInputList(document.getElementById('machineOpAccessories')?.value);
+    if (opElectric.length > 0 || opPneumatic.length > 0) {
+      positionMappings.push({
+        position_name: 'พนักงานคุมเครื่อง',
+        electric_keys: opElectric,
+        pneumatic_keys: opPneumatic,
+        accessories: opAcc
+      });
+    }
+
+    if (positionMappings.length === 0) {
+      this.showToast('กรุณาระบุรหัสกุญแจอย่างน้อย 1 ตำแหน่ง (ช่างซ่อมบำรุง หรือ พนักงานคุมเครื่อง)', 'info');
+      return;
+    }
+
+    const btn = document.getElementById('saveMachineFormBtn');
+    const prevLabel = btn ? btn.innerText : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'กำลังบันทึก...';
+    }
+
+    try {
+      const payload = { name, work_area_id: workAreaId, position_mappings: positionMappings };
+      const res = this.editingMachineId
+        ? await window.ApiClient.updateMachine(this.editingMachineId, payload)
+        : await window.ApiClient.createMachine(payload);
+
+      if (!res.success) {
+        this.showToast(res.message || 'ไม่สามารถบันทึกข้อมูลเครื่องจักรได้', 'info');
+        return;
+      }
+
+      this.showToast(res.message || 'บันทึกข้อมูลเครื่องจักรสำเร็จ', 'success');
+      this.cancelEditMachine();
+      await this.refreshData();
+
+      const listEl = document.getElementById('manageMachinesListContainer');
+      if (listEl) listEl.innerHTML = this.renderManageMachinesModalList();
+      const countEl = document.getElementById('manageMachinesCount');
+      if (countEl) countEl.innerText = String((this.machines || []).length);
+
+      if (this.currentTab === 'request') {
+        this.refreshRequestMachineOptions(res.machine ? res.machine.id : null);
+      } else if (this.currentTab === 'areas') {
+        this.renderWorkAreasPage(document.getElementById('mainContent'));
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = this.editingMachineId ? '✓ บันทึกการแก้ไข' : (prevLabel || '+ เพิ่มเครื่องจักร');
+      }
+    }
+  },
+
+  openDeleteMachineModal(machineId) {
+    if (!this.isAdmin()) return;
+    const machine = (this.machines || []).find(m => m.id === machineId);
+    if (!machine) return;
+
+    document.getElementById('deleteMachineModal')?.remove();
+    const modal = document.createElement('div');
+    modal.className = 'fixed inset-0 z-[60] flex items-center justify-center p-4 modal-backdrop';
+    modal.id = 'deleteMachineModal';
+
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl modal-content-animated space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h3 class="font-bold text-slate-800 text-base">ยืนยันการลบเครื่องจักร</h3>
+          <button type="button" onclick="document.getElementById('deleteMachineModal').remove()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        </div>
+
+        <div class="space-y-2 text-xs text-slate-600">
+          <p>คุณต้องการลบข้อมูลเครื่องจักรและชุดกุญแจที่เชื่อมโยงนี้ใช่หรือไม่?</p>
+          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900">
+            <div class="text-[11px] text-rose-600 font-semibold">${escapeHtml(machine.work_area_label || `${machine.work_area_group} / ${machine.work_area_sub}`)}</div>
+            <div class="text-sm font-bold mt-0.5">${escapeHtml(machine.name)}</div>
+          </div>
+          <p class="text-[11px] text-slate-400">หมายเหตุ: ประวัติการยืมกุญแจที่บันทึกไว้แล้วจะยังคงอยู่ในระบบตามปกติ</p>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" onclick="document.getElementById('deleteMachineModal').remove()" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200">
+            ยกเลิก
+          </button>
+          <button type="button" id="confirmDeleteMachineBtn" onclick="App.confirmDeleteMachine('${escapeHtml(machine.id)}')" class="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 rounded-xl shadow">
+            🗑️ ยืนยันการลบ
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+  },
+
+  async confirmDeleteMachine(machineId) {
+    if (!this.isAdmin()) return;
+    const btn = document.getElementById('confirmDeleteMachineBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'กำลังลบ...';
+    }
+
+    try {
+      const res = await window.ApiClient.deleteMachine(machineId);
+      if (!res.success) {
+        this.showToast(res.message || 'ไม่สามารถลบเครื่องจักรได้', 'info');
+        return;
+      }
+
+      document.getElementById('deleteMachineModal')?.remove();
+      if (this.editingMachineId === machineId) this.cancelEditMachine();
+      this.showToast(res.message || 'ลบเครื่องจักรเรียบร้อยแล้ว', 'success');
+      await this.refreshData();
+
+      const listEl = document.getElementById('manageMachinesListContainer');
+      if (listEl) listEl.innerHTML = this.renderManageMachinesModalList();
+      const countEl = document.getElementById('manageMachinesCount');
+      if (countEl) countEl.innerText = String((this.machines || []).length);
+
+      if (this.currentTab === 'request') {
+        this.refreshRequestMachineOptions(this.requestSelectedMachineId === machineId ? '' : this.requestSelectedMachineId);
+      } else if (this.currentTab === 'areas') {
+        this.renderWorkAreasPage(document.getElementById('mainContent'));
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '🗑️ ยืนยันการลบ';
+      }
     }
   },
 

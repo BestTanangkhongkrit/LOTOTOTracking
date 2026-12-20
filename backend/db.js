@@ -36,6 +36,17 @@ function parseChecklist(rawValue) {
   }
 }
 
+function parseJsonArray(rawValue) {
+  if (Array.isArray(rawValue)) return rawValue;
+  if (!rawValue) return [];
+  try {
+    const parsed = JSON.parse(String(rawValue));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
 function mapUserRow(row, includePasswordHash = false) {
   if (!row) return null;
   const user = {
@@ -88,6 +99,10 @@ function mapRequestRow(row) {
     lototo_code: row.lototo_code,
     equipment_name: row.equipment_name,
     target_machine_tag: row.target_machine_tag,
+    machine_id: row.machine_id || null,
+    machine_position: row.machine_position || null,
+    lototo_codes: parseJsonArray(row.lototo_codes_json),
+    accessories: row.accessories || null,
     work_area_id: row.work_area_id || null,
     work_area_main: row.work_area_main || null,
     work_area_group: row.work_area_group || null,
@@ -176,6 +191,42 @@ function mapChecklistItemRow(row) {
     id: row.id,
     label: row.label,
     sort_order: Number(row.sort_order || 0),
+    created_by: row.created_by || null,
+    created_by_name: row.created_by_name || null,
+    created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
+    updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null
+  };
+}
+
+function mapMachinePositionRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    machine_id: row.machine_id,
+    position_name: row.position_name,
+    electric_keys: parseJsonArray(row.electric_keys),
+    pneumatic_keys: parseJsonArray(row.pneumatic_keys),
+    accessories: parseJsonArray(row.accessories),
+    sort_order: Number(row.sort_order || 0),
+    created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
+    updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null
+  };
+}
+
+function mapMachineRow(row, mappings = []) {
+  if (!row) return null;
+  const labelParts = [row.work_area_main, row.work_area_group, row.work_area_sub].filter(Boolean);
+  return {
+    id: row.id,
+    name: row.name,
+    work_area_id: row.work_area_id || null,
+    work_area_main: row.work_area_main || 'PD1',
+    work_area_group: row.work_area_group || 'PD1 Pack',
+    work_area_sub: row.work_area_sub || '',
+    work_area_label: labelParts.join(' / ') || null,
+    description: row.description || null,
+    sort_order: Number(row.sort_order || 0),
+    position_mappings: Array.isArray(mappings) ? mappings : [],
     created_by: row.created_by || null,
     created_by_name: row.created_by_name || null,
     created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
@@ -823,6 +874,215 @@ class DatabaseService {
     return existing;
   }
 
+  async listMachines() {
+    const pool = await this.getPool();
+    const [machinesRes, mappingsRes] = await Promise.all([
+      pool.request().query(`
+        SELECT *
+        FROM dbo.Machines
+        ORDER BY work_area_main ASC, work_area_group ASC, work_area_sub ASC, sort_order ASC, name ASC
+      `),
+      pool.request().query(`
+        SELECT *
+        FROM dbo.MachinePositionMappings
+        ORDER BY sort_order ASC, position_name ASC
+      `)
+    ]);
+
+    const mappingByMachine = new Map();
+    for (const row of mappingsRes.recordset) {
+      const mapped = mapMachinePositionRow(row);
+      if (!mappingByMachine.has(mapped.machine_id)) {
+        mappingByMachine.set(mapped.machine_id, []);
+      }
+      mappingByMachine.get(mapped.machine_id).push(mapped);
+    }
+
+    return machinesRes.recordset.map(row => mapMachineRow(row, mappingByMachine.get(row.id) || []));
+  }
+
+  async findMachineById(id) {
+    const pool = await this.getPool();
+    const [machineRes, mappingsRes] = await Promise.all([
+      pool.request().input('id', sql.NVarChar(50), id).query('SELECT * FROM dbo.Machines WHERE id = @id'),
+      pool.request().input('machine_id', sql.NVarChar(50), id).query(`
+        SELECT *
+        FROM dbo.MachinePositionMappings
+        WHERE machine_id = @machine_id
+        ORDER BY sort_order ASC, position_name ASC
+      `)
+    ]);
+    if (!machineRes.recordset[0]) return null;
+    return mapMachineRow(
+      machineRes.recordset[0],
+      mappingsRes.recordset.map(mapMachinePositionRow)
+    );
+  }
+
+  async findMachineByAreaAndName(workAreaGroup, workAreaSub, name) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('work_area_group', sql.NVarChar(50), workAreaGroup)
+      .input('work_area_sub', sql.NVarChar(120), workAreaSub)
+      .input('name', sql.NVarChar(150), name)
+      .query(`
+        SELECT TOP 1 *
+        FROM dbo.Machines
+        WHERE work_area_group = @work_area_group
+          AND LOWER(LTRIM(RTRIM(work_area_sub))) = LOWER(LTRIM(RTRIM(@work_area_sub)))
+          AND LOWER(LTRIM(RTRIM(name))) = LOWER(LTRIM(RTRIM(@name)))
+      `);
+    if (!res.recordset[0]) return null;
+    return this.findMachineById(res.recordset[0].id);
+  }
+
+  async createMachineWithMappings(machineObj, mappings = []) {
+    const pool = await this.getPool();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+
+    try {
+      const now = new Date();
+      const maxRes = await new sql.Request(transaction)
+        .input('work_area_group', sql.NVarChar(50), machineObj.work_area_group)
+        .input('work_area_sub', sql.NVarChar(120), machineObj.work_area_sub)
+        .query(`
+          SELECT ISNULL(MAX(sort_order), 0) AS max_order
+          FROM dbo.Machines
+          WHERE work_area_group = @work_area_group AND work_area_sub = @work_area_sub
+        `);
+      const nextOrder = machineObj.sort_order !== undefined && machineObj.sort_order !== null
+        ? Number(machineObj.sort_order)
+        : Number(maxRes.recordset[0]?.max_order || 0) + 1;
+
+      await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), machineObj.id)
+        .input('name', sql.NVarChar(150), machineObj.name)
+        .input('work_area_id', sql.NVarChar(50), machineObj.work_area_id || null)
+        .input('work_area_main', sql.NVarChar(20), machineObj.work_area_main)
+        .input('work_area_group', sql.NVarChar(50), machineObj.work_area_group)
+        .input('work_area_sub', sql.NVarChar(120), machineObj.work_area_sub)
+        .input('description', sql.NVarChar(255), machineObj.description || null)
+        .input('sort_order', sql.Int, nextOrder)
+        .input('created_by', sql.NVarChar(50), machineObj.created_by || null)
+        .input('created_by_name', sql.NVarChar(100), machineObj.created_by_name || null)
+        .input('now', sql.DateTime2, now)
+        .query(`
+          INSERT INTO dbo.Machines (
+            id, name, work_area_id, work_area_main, work_area_group, work_area_sub,
+            description, sort_order, created_by, created_by_name, created_at, updated_at
+          ) VALUES (
+            @id, @name, @work_area_id, @work_area_main, @work_area_group, @work_area_sub,
+            @description, @sort_order, @created_by, @created_by_name, @now, @now
+          )
+        `);
+
+      for (let i = 0; i < mappings.length; i += 1) {
+        const m = mappings[i];
+        await new sql.Request(transaction)
+          .input('id', sql.NVarChar(50), m.id)
+          .input('machine_id', sql.NVarChar(50), machineObj.id)
+          .input('position_name', sql.NVarChar(100), m.position_name)
+          .input('electric_keys', sql.NVarChar(sql.MAX), JSON.stringify(m.electric_keys || []))
+          .input('pneumatic_keys', sql.NVarChar(sql.MAX), JSON.stringify(m.pneumatic_keys || []))
+          .input('accessories', sql.NVarChar(500), JSON.stringify(m.accessories || []))
+          .input('sort_order', sql.Int, m.sort_order !== undefined ? Number(m.sort_order) : i + 1)
+          .input('now', sql.DateTime2, now)
+          .query(`
+            INSERT INTO dbo.MachinePositionMappings (
+              id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order, created_at, updated_at
+            ) VALUES (
+              @id, @machine_id, @position_name, @electric_keys, @pneumatic_keys, @accessories, @sort_order, @now, @now
+            )
+          `);
+      }
+
+      await transaction.commit();
+      return this.findMachineById(machineObj.id);
+    } catch (err) {
+      try { await transaction.rollback(); } catch (_) {}
+      throw err;
+    }
+  }
+
+  async updateMachineWithMappings(id, machineObj, mappings = []) {
+    const pool = await this.getPool();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+
+    try {
+      const now = new Date();
+      const res = await new sql.Request(transaction)
+        .input('id', sql.NVarChar(50), id)
+        .input('name', sql.NVarChar(150), machineObj.name)
+        .input('work_area_id', sql.NVarChar(50), machineObj.work_area_id || null)
+        .input('work_area_main', sql.NVarChar(20), machineObj.work_area_main)
+        .input('work_area_group', sql.NVarChar(50), machineObj.work_area_group)
+        .input('work_area_sub', sql.NVarChar(120), machineObj.work_area_sub)
+        .input('description', sql.NVarChar(255), machineObj.description || null)
+        .input('now', sql.DateTime2, now)
+        .query(`
+          UPDATE dbo.Machines
+          SET name = @name,
+              work_area_id = @work_area_id,
+              work_area_main = @work_area_main,
+              work_area_group = @work_area_group,
+              work_area_sub = @work_area_sub,
+              description = @description,
+              updated_at = @now
+          WHERE id = @id
+        `);
+
+      if (!res.rowsAffected[0]) {
+        await transaction.rollback();
+        return null;
+      }
+
+      await new sql.Request(transaction)
+        .input('machine_id', sql.NVarChar(50), id)
+        .query('DELETE FROM dbo.MachinePositionMappings WHERE machine_id = @machine_id');
+
+      for (let i = 0; i < mappings.length; i += 1) {
+        const m = mappings[i];
+        await new sql.Request(transaction)
+          .input('id', sql.NVarChar(50), m.id)
+          .input('machine_id', sql.NVarChar(50), id)
+          .input('position_name', sql.NVarChar(100), m.position_name)
+          .input('electric_keys', sql.NVarChar(sql.MAX), JSON.stringify(m.electric_keys || []))
+          .input('pneumatic_keys', sql.NVarChar(sql.MAX), JSON.stringify(m.pneumatic_keys || []))
+          .input('accessories', sql.NVarChar(500), JSON.stringify(m.accessories || []))
+          .input('sort_order', sql.Int, m.sort_order !== undefined ? Number(m.sort_order) : i + 1)
+          .input('now', sql.DateTime2, now)
+          .query(`
+            INSERT INTO dbo.MachinePositionMappings (
+              id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order, created_at, updated_at
+            ) VALUES (
+              @id, @machine_id, @position_name, @electric_keys, @pneumatic_keys, @accessories, @sort_order, @now, @now
+            )
+          `);
+      }
+
+      await transaction.commit();
+      return this.findMachineById(id);
+    } catch (err) {
+      try { await transaction.rollback(); } catch (_) {}
+      throw err;
+    }
+  }
+
+  async deleteMachine(id) {
+    const existing = await this.findMachineById(id);
+    if (!existing) return null;
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .query('DELETE FROM dbo.Machines WHERE id = @id');
+    if (!res.rowsAffected[0]) return null;
+    return existing;
+  }
+
   async deleteRequestWithTransaction(id) {
     const pool = await this.getPool();
     const transaction = new sql.Transaction(pool);
@@ -921,31 +1181,39 @@ class DatabaseService {
     try {
       const now = new Date();
       const targetEqStatus = reqObj.approval_status === 'APPROVED' ? 'LOCKED' : 'BORROWED';
+      const codeList = Array.isArray(reqObj.lototo_code_list) && reqObj.lototo_code_list.length > 0
+        ? reqObj.lototo_code_list
+        : [reqObj.lototo_code];
 
-      const eqUpdateRes = await new sql.Request(transaction)
-        .input('lototo_code', sql.NVarChar(50), reqObj.lototo_code)
-        .input('equipment_status', sql.NVarChar(30), targetEqStatus)
-        .input('current_borrower_id', sql.NVarChar(50), reqObj.requester_id)
-        .input('current_request_id', sql.NVarChar(50), reqObj.id)
-        .input('now', sql.DateTime2, now)
-        .query(`
-          UPDATE dbo.LototoEquipment
-          SET equipment_status = @equipment_status,
-              current_borrower_id = @current_borrower_id,
-              current_request_id = @current_request_id,
-              updated_at = @now
-          WHERE lototo_code = @lototo_code AND equipment_status = 'AVAILABLE'
-        `);
+      for (const codeItem of codeList) {
+        const eqUpdateRes = await new sql.Request(transaction)
+          .input('lototo_code', sql.NVarChar(50), codeItem)
+          .input('equipment_status', sql.NVarChar(30), targetEqStatus)
+          .input('current_borrower_id', sql.NVarChar(50), reqObj.requester_id)
+          .input('current_request_id', sql.NVarChar(50), reqObj.id)
+          .input('now', sql.DateTime2, now)
+          .query(`
+            UPDATE dbo.LototoEquipment
+            SET equipment_status = @equipment_status,
+                current_borrower_id = @current_borrower_id,
+                current_request_id = @current_request_id,
+                updated_at = @now
+            WHERE lototo_code = @lototo_code AND equipment_status = 'AVAILABLE'
+          `);
 
-      if (!eqUpdateRes.rowsAffected[0]) {
-        const err = new Error('อุปกรณ์ LOTOTO ที่เลือกไม่พร้อมใช้งานหรือไม่พบในคลัง');
-        err.statusCode = 409;
-        throw err;
+        if (!eqUpdateRes.rowsAffected[0]) {
+          const err = new Error(`อุปกรณ์ LOTOTO (${codeItem}) ไม่พร้อมใช้งานหรือไม่พบในคลัง`);
+          err.statusCode = 409;
+          throw err;
+        }
       }
 
       const energyString = Array.isArray(reqObj.energy_types)
         ? reqObj.energy_types.join(', ')
         : String(reqObj.energy_types || '');
+      const lototoCodesJson = Array.isArray(reqObj.lototo_codes) && reqObj.lototo_codes.length > 0
+        ? JSON.stringify(reqObj.lototo_codes)
+        : null;
 
       await new sql.Request(transaction)
         .input('id', sql.NVarChar(50), reqObj.id)
@@ -954,9 +1222,13 @@ class DatabaseService {
         .input('name', sql.NVarChar(100), reqObj.name)
         .input('position', sql.NVarChar(100), reqObj.position)
         .input('responsible_area', sql.NVarChar(100), reqObj.responsible_area)
-        .input('lototo_code', sql.NVarChar(50), reqObj.lototo_code)
-        .input('equipment_name', sql.NVarChar(120), reqObj.equipment_name)
+        .input('lototo_code', sql.NVarChar(255), reqObj.lototo_code)
+        .input('equipment_name', sql.NVarChar(500), reqObj.equipment_name)
         .input('target_machine_tag', sql.NVarChar(100), reqObj.target_machine_tag)
+        .input('machine_id', sql.NVarChar(50), reqObj.machine_id || null)
+        .input('machine_position', sql.NVarChar(100), reqObj.machine_position || null)
+        .input('lototo_codes_json', sql.NVarChar(sql.MAX), lototoCodesJson)
+        .input('accessories', sql.NVarChar(500), reqObj.accessories || null)
         .input('work_area_id', sql.NVarChar(50), reqObj.work_area_id || null)
         .input('work_area_main', sql.NVarChar(20), reqObj.work_area_main || null)
         .input('work_area_group', sql.NVarChar(50), reqObj.work_area_group || null)
@@ -986,6 +1258,7 @@ class DatabaseService {
           INSERT INTO dbo.ApprovalRequests (
             id, request_number, requester_id, name, position, responsible_area,
             lototo_code, equipment_name, target_machine_tag,
+            machine_id, machine_position, lototo_codes_json, accessories,
             work_area_id, work_area_main, work_area_group, work_area_sub, work_area_label,
             work_description, energy_types,
             start_time, expected_end_time, estimated_duration_hours, risk_score, risk_level,
@@ -996,6 +1269,7 @@ class DatabaseService {
           ) VALUES (
             @id, @request_number, @requester_id, @name, @position, @responsible_area,
             @lototo_code, @equipment_name, @target_machine_tag,
+            @machine_id, @machine_position, @lototo_codes_json, @accessories,
             @work_area_id, @work_area_main, @work_area_group, @work_area_sub, @work_area_label,
             @work_description, @energy_types,
             @start_time, @expected_end_time, @estimated_duration_hours, @risk_score, @risk_level,
@@ -1102,13 +1376,15 @@ class DatabaseService {
           `);
 
         await new sql.Request(transaction)
-          .input('lototo_code', sql.NVarChar(50), existing.lototo_code)
+          .input('request_id', sql.NVarChar(50), requestId)
+          .input('lototo_code', sql.NVarChar(255), existing.lototo_code)
           .input('now', sql.DateTime2, now)
           .query(`
             UPDATE dbo.LototoEquipment
             SET equipment_status = 'LOCKED',
                 updated_at = @now
-            WHERE lototo_code = @lototo_code
+            WHERE current_request_id = @request_id
+               OR (current_request_id IS NULL AND lototo_code = @lototo_code)
           `);
       } else if (act === 'REJECT') {
         await new sql.Request(transaction)
@@ -1133,7 +1409,8 @@ class DatabaseService {
           `);
 
         await new sql.Request(transaction)
-          .input('lototo_code', sql.NVarChar(50), existing.lototo_code)
+          .input('request_id', sql.NVarChar(50), requestId)
+          .input('lototo_code', sql.NVarChar(255), existing.lototo_code)
           .input('now', sql.DateTime2, now)
           .query(`
             UPDATE dbo.LototoEquipment
@@ -1141,7 +1418,8 @@ class DatabaseService {
                 current_borrower_id = NULL,
                 current_request_id = NULL,
                 updated_at = @now
-            WHERE lototo_code = @lototo_code
+            WHERE current_request_id = @request_id
+               OR (current_request_id IS NULL AND lototo_code = @lototo_code)
           `);
       } else if (act === 'RETURN') {
         const effectiveReturnTime = actualReturnTime ? new Date(actualReturnTime) : now;
@@ -1181,7 +1459,8 @@ class DatabaseService {
           `);
 
         await new sql.Request(transaction)
-          .input('lototo_code', sql.NVarChar(50), existing.lototo_code)
+          .input('request_id', sql.NVarChar(50), requestId)
+          .input('lototo_code', sql.NVarChar(255), existing.lototo_code)
           .input('now', sql.DateTime2, now)
           .query(`
             UPDATE dbo.LototoEquipment
@@ -1189,7 +1468,8 @@ class DatabaseService {
                 current_borrower_id = NULL,
                 current_request_id = NULL,
                 updated_at = @now
-            WHERE lototo_code = @lototo_code
+            WHERE current_request_id = @request_id
+               OR (current_request_id IS NULL AND lototo_code = @lototo_code)
           `);
       }
 
