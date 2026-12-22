@@ -1347,6 +1347,9 @@ const App = {
     const isAuthenticated = Boolean(this.currentUser);
     const admin = this.isAdmin();
 
+    document.documentElement.classList.toggle('auth-mode', !isAuthenticated);
+    document.body.classList.toggle('auth-mode', !isAuthenticated);
+
     if (desktopNav) {
       desktopNav.classList.toggle('md:flex', isAuthenticated);
       desktopNav.classList.toggle('md:hidden', !isAuthenticated);
@@ -4974,125 +4977,284 @@ const App = {
 
   renderInitialSetupPage(container) {
     container.innerHTML = `
-      <div class="max-w-md mx-auto space-y-4">
+      <div class="w-full max-w-[460px] mx-auto space-y-4">
         ${this.renderConfigAlert()}
-        <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-xl">
-          <div class="text-center mb-6">
-            <div class="w-12 h-12 bg-amber-500 text-slate-950 font-black rounded-2xl flex items-center justify-center text-xl mx-auto shadow-md">
-              🛠️
+        <div class="auth-card">
+          <div class="auth-top-bar"></div>
+          <div class="px-7 py-8 sm:px-9 sm:py-9">
+            <div class="text-center mb-6">
+              <img src="./img/jde-peets-logo.png" alt="JDE Peet's" class="h-11 mx-auto object-contain mb-3" onerror="this.style.display='none'">
+              <h1 class="text-2xl font-extrabold text-[#141414] tracking-tight">ตั้งค่าผู้ดูแลระบบคนแรก</h1>
+              <p class="text-xs font-medium text-[#6B5A4E] mt-1">LOTOTO System • สร้างบัญชี Admin เริ่มต้น</p>
             </div>
-            <h1 class="text-xl font-bold text-slate-800 mt-3">ตั้งค่าผู้ดูแลระบบคนแรก</h1>
-            <p class="text-xs text-slate-500 mt-1">ฐานข้อมูลยังไม่มีบัญชีผู้ใช้งาน กรุณาสร้างบัญชี Admin เริ่มต้น</p>
-          </div>
 
-          <form class="space-y-3" onsubmit="App.handleInitialSetup(event)">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อ - นามสกุล <span class="text-red-500">*</span></label>
-              <input type="text" id="setupName" required placeholder="เช่น กิตติศักดิ์ พัฒนกิจ" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
-            </div>
-            <div class="grid grid-cols-2 gap-2">
+            <form class="space-y-3.5" onsubmit="App.handleInitialSetup(event)">
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อผู้ใช้ (Username) <span class="text-red-500">*</span></label>
-                <input type="text" id="setupUsername" required minlength="3" pattern="[a-zA-Z0-9._-]+" placeholder="admin" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <label class="block text-xs font-bold text-[#2C2420] mb-1.5">ชื่อ - นามสกุล <span class="text-[#9A3E24]">*</span></label>
+                <div class="auth-input-wrap">
+                  <span class="auth-input-icon">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>
+                  </span>
+                  <input type="text" id="setupName" required placeholder="เช่น กิตติศักดิ์ พัฒนกิจ" class="auth-input">
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-bold text-[#2C2420] mb-1.5">ชื่อผู้ใช้ (Username) <span class="text-[#9A3E24]">*</span></label>
+                  <div class="auth-input-wrap">
+                    <span class="auth-input-icon">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>
+                    </span>
+                    <input type="text" id="setupUsername" required minlength="3" pattern="[a-zA-Z0-9._-]+" placeholder="admin" class="auth-input">
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-[#2C2420] mb-1.5">รหัสผ่าน (6 ตัวขึ้นไป) <span class="text-[#9A3E24]">*</span></label>
+                  <div class="auth-input-wrap">
+                    <span class="auth-input-icon">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>
+                    </span>
+                    <input type="password" id="setupPassword" required minlength="6" placeholder="••••••••" class="auth-input">
+                  </div>
+                </div>
               </div>
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">รหัสผ่าน (อย่างน้อย 6 ตัว) <span class="text-red-500">*</span></label>
-                <input type="password" id="setupPassword" required minlength="6" placeholder="••••••••" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <label class="block text-xs font-bold text-[#2C2420] mb-1.5">ระดับ / ตำแหน่ง (Position) <span class="text-[#9A3E24]">*</span></label>
+                <div class="auth-input-wrap">
+                  <span class="auth-input-icon">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.25 14.15v4.25c0 1.094-.787 2.036-1.872 2.18-2.087.277-4.216.42-6.378.42s-4.291-.143-6.378-.42c-1.085-.144-1.872-1.086-1.872-2.18v-4.25m16.5 0a2.18 2.18 0 00.75-1.661V8.706c0-1.081-.768-2.015-1.837-2.175a48.114 48.114 0 00-3.413-.387m4.5 8.006c-.194.165-.42.295-.673.38A23.978 23.978 0 0112 15.75c-2.648 0-5.195-.429-7.577-1.22a2.016 2.016 0 01-.673-.38m0 0A2.18 2.18 0 013 12.489V8.706c0-1.081.768-2.015 1.837-2.175a48.111 48.111 0 013.413-.387m7.5 0V5.25A2.25 2.25 0 0013.5 3h-3a2.25 2.25 0 00-2.25 2.25v.894m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>
+                  </span>
+                  <input type="text" id="setupPosition" list="setupPositionSuggestions" required placeholder="เช่น เจ้าหน้าที่ความปลอดภัย SHE, ช่างซ่อมบำรุง" class="auth-input">
+                </div>
+                ${this.renderPositionDatalistHtml('setupPositionSuggestions')}
               </div>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">ตำแหน่ง (Position) <span class="text-red-500">*</span></label>
-              <input type="text" id="setupPosition" list="setupPositionSuggestions" required placeholder="เช่น ช่างซ่อมบำรุง, ผู้จัดการฝ่ายความปลอดภัย (SHE)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
-              ${this.renderPositionDatalistHtml('setupPositionSuggestions')}
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">พื้นที่รับผิดชอบ (Area) <span class="text-red-500">*</span></label>
-              <input type="text" id="setupArea" required placeholder="เช่น โรงงานทั้งหมด" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
-            </div>
-            <button type="submit" class="w-full py-2.5 font-bold text-sm bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl shadow-md transition mt-2">
-              สร้างบัญชี Admin และเข้าสู่ระบบ
-            </button>
-          </form>
+              <div>
+                <label class="block text-xs font-bold text-[#2C2420] mb-1.5">พื้นที่รับผิดชอบ (Area) <span class="text-[#9A3E24]">*</span></label>
+                <div class="auth-input-wrap">
+                  <span class="auth-input-icon">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15"/></svg>
+                  </span>
+                  <input type="text" id="setupArea" required placeholder="เช่น โรงงานทั้งหมด, PD1 Pack" class="auth-input">
+                </div>
+              </div>
+              <button type="submit" class="auth-btn-primary mt-2">
+                สร้างบัญชี Admin และเข้าสู่ระบบ
+              </button>
+            </form>
+          </div>
         </div>
       </div>
     `;
   },
 
   renderAuthPage(container) {
+    const userIconSvg = '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>';
+    const lockIconSvg = '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>';
+    const briefcaseIconSvg = '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.25 14.15v4.25c0 1.094-.787 2.036-1.872 2.18-2.087.277-4.216.42-6.378.42s-4.291-.143-6.378-.42c-1.085-.144-1.872-1.086-1.872-2.18v-4.25m16.5 0a2.18 2.18 0 00.75-1.661V8.706c0-1.081-.768-2.015-1.837-2.175a48.114 48.114 0 00-3.413-.387m4.5 8.006c-.194.165-.42.295-.673.38A23.978 23.978 0 0112 15.75c-2.648 0-5.195-.429-7.577-1.22a2.016 2.016 0 01-.673-.38m0 0A2.18 2.18 0 013 12.489V8.706c0-1.081.768-2.015 1.837-2.175a48.111 48.111 0 013.413-.387m7.5 0V5.25A2.25 2.25 0 0013.5 3h-3a2.25 2.25 0 00-2.25 2.25v.894m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>';
+    const eyeIconSvg = '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>';
+    const chevronDownSvg = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>';
+
     container.innerHTML = `
-      <div class="max-w-md mx-auto space-y-4">
+      <div class="w-full max-w-[460px] mx-auto space-y-4">
         ${this.renderConfigAlert()}
-        <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-xl">
-          <div class="text-center mb-6">
-            <div class="w-12 h-12 bg-amber-500 text-slate-950 font-black rounded-2xl flex items-center justify-center text-xl mx-auto shadow-md">
-              🔐
-            </div>
-            <h1 class="text-xl font-bold text-slate-800 mt-3">เข้าสู่ระบบ LOTOTO Safety</h1>
-            <p class="text-xs text-slate-500 mt-1">ระบบยืนยันตัวตนสำหรับผู้ปฏิบัติงานและผู้อนุมัติ</p>
-          </div>
 
-          ${this.allowSelfRegister ? `
-            <div class="flex border-b border-slate-200 mb-5">
-              <button id="tabLoginBtn" onclick="App.toggleAuthTab('login')" class="flex-1 pb-2 text-sm font-bold border-b-2 border-amber-500 text-slate-800">
-                เข้าสู่ระบบ (Login)
-              </button>
-              <button id="tabRegisterBtn" onclick="App.toggleAuthTab('register')" class="flex-1 pb-2 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-600">
-                ลงทะเบียนใหม่ (Register)
-              </button>
-            </div>
-          ` : ''}
+        <div class="auth-card">
+          <div class="auth-top-bar"></div>
 
-          <form id="loginForm" class="space-y-4" onsubmit="App.handleLogin(event)">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อผู้ใช้งาน (Username)</label>
-              <input type="text" id="loginUsername" required autocomplete="username" placeholder="ระบุชื่อผู้ใช้งาน" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+          <!-- LOGIN VIEW -->
+          <div id="loginView" class="px-7 py-8 sm:px-10 sm:py-10">
+            <div class="text-center mb-8">
+              <img src="./img/jde-peets-logo.png" alt="JDE Peet's" class="h-12 mx-auto object-contain mb-4" onerror="this.style.display='none'">
+              <h1 class="text-2xl font-extrabold text-[#111111] tracking-tight">LOTOTO System</h1>
+              <p class="text-xs font-semibold text-[#5C4E44] mt-1">ระบบบริหารความปลอดภัยการตัดแยกพลังงาน</p>
             </div>
 
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">รหัสผ่าน (Password)</label>
-              <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="ระบุรหัสผ่าน" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
-            </div>
-
-            <button type="submit" id="loginSubmitBtn" class="w-full py-2.5 font-bold text-sm bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl shadow-md transition">
-              เข้าสู่ระบบ
-            </button>
-          </form>
-
-          ${this.allowSelfRegister ? `
-            <form id="registerForm" class="space-y-3 hidden" onsubmit="App.handleRegister(event)">
+            <form id="loginForm" class="space-y-5" onsubmit="App.handleLogin(event)">
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อ - นามสกุล <span class="text-red-500">*</span></label>
-                <input type="text" id="regName" required placeholder="เช่น ประสิทธิ์ ยิ่งเจริญ" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
-              </div>
-
-              <div class="grid grid-cols-2 gap-2">
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อผู้ใช้ (Username) <span class="text-red-500">*</span></label>
-                  <input type="text" id="regUsername" required minlength="3" pattern="[a-zA-Z0-9._-]+" placeholder="prasit_tech" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
-                </div>
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">รหัสผ่าน (อย่างน้อย 6 ตัว) <span class="text-red-500">*</span></label>
-                  <input type="password" id="regPassword" required minlength="6" placeholder="••••••••" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <label for="loginUsername" class="block text-xs font-bold text-[#1E293B] mb-2">ชื่อผู้ใช้งาน (Username)</label>
+                <div class="auth-input-wrap">
+                  <span class="auth-input-icon">${userIconSvg}</span>
+                  <input
+                    type="text"
+                    id="loginUsername"
+                    required
+                    autocomplete="username"
+                    placeholder="กรอกชื่อผู้ใช้งาน (ตัวพิมพ์เล็ก/ใหญ่ได้)"
+                    class="auth-input"
+                  >
                 </div>
               </div>
 
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">ตำแหน่ง (Position) <span class="text-red-500">*</span></label>
-                ${this.positions.length > 0 ? `
-                  <select id="regPosition" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
-                    ${this.buildPositionOptionsHtml('', '-- เลือกตำแหน่ง --', false)}
-                  </select>
-                ` : `
-                  <input type="text" id="regPosition" required placeholder="เช่น ช่างซ่อมบำรุง, พนักงานคุมเครื่อง" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500">
-                `}
+                <div class="flex items-center justify-between mb-2">
+                  <label for="loginPassword" class="block text-xs font-bold text-[#1E293B]">รหัสผ่าน (Password)</label>
+                  <button type="button" onclick="App.showForgotPasswordHint()" class="text-xs font-bold text-[#9A3E24] hover:text-[#7B2E18] hover:underline">
+                    ลืมรหัสผ่าน?
+                  </button>
+                </div>
+                <div class="auth-input-wrap">
+                  <span class="auth-input-icon">${lockIconSvg}</span>
+                  <input
+                    type="password"
+                    id="loginPassword"
+                    required
+                    autocomplete="current-password"
+                    placeholder="กรอกรหัสผ่าน"
+                    class="auth-input auth-input-pwd"
+                  >
+                  <button
+                    type="button"
+                    id="loginPwdEye"
+                    onclick="App.togglePasswordVisibility('loginPassword', 'loginPwdEye')"
+                    class="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#7C8898] hover:text-[#9A3E24] transition"
+                    title="แสดง/ซ่อนรหัสผ่าน"
+                  >
+                    ${eyeIconSvg}
+                  </button>
+                </div>
               </div>
 
-              <p class="text-[11px] text-slate-400">บัญชีที่ลงทะเบียนใหม่จะได้รับสิทธิ์ผู้ปฏิบัติงาน (OPERATOR) หากต้องการสิทธิ์ Admin กรุณาติดต่อผู้ดูแลระบบ</p>
-
-              <button type="submit" id="registerSubmitBtn" class="w-full py-2.5 font-bold text-sm bg-slate-900 hover:bg-slate-800 text-white rounded-xl shadow-md transition mt-2">
-                สร้างบัญชีผู้ใช้
+              <button type="submit" id="loginSubmitBtn" class="auth-btn-primary mt-1">
+                เข้าสู่ระบบ
               </button>
             </form>
+
+            ${this.allowSelfRegister ? `
+              <div class="text-center text-xs text-[#6B5A4E] mt-7 pt-1">
+                <span>ยังไม่มีบัญชีผู้ใช้งาน?</span>
+                <button type="button" onclick="App.toggleAuthTab('register')" class="font-bold text-[#9A3E24] hover:text-[#7B2E18] hover:underline ml-1">
+                  สมัครสมาชิกใหม่
+                </button>
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- REGISTER VIEW -->
+          ${this.allowSelfRegister ? `
+            <div id="registerView" class="hidden px-7 py-8 sm:px-10 sm:py-9">
+              <div class="text-center mb-6">
+                <h1 class="text-2xl font-extrabold text-[#1E1E1E] tracking-tight">สมัครสมาชิก LOTOTO System</h1>
+                <p class="text-xs font-medium text-[#7A6B5D] mt-1">ระบบบริหารความปลอดภัยการตัดแยกพลังงาน</p>
+              </div>
+
+              <form id="registerForm" class="space-y-4" onsubmit="App.handleRegister(event)">
+                <div>
+                  <label for="regUsername" class="block text-xs font-bold text-[#1E293B] mb-1.5">ชื่อผู้ใช้งาน (Username) <span class="text-[#9A3E24]">*</span></label>
+                  <div class="auth-input-wrap">
+                    <span class="auth-input-icon">${userIconSvg}</span>
+                    <input
+                      type="text"
+                      id="regUsername"
+                      required
+                      minlength="3"
+                      pattern="[a-zA-Z0-9._-]+"
+                      autocomplete="username"
+                      placeholder="เช่น user01, somchai"
+                      class="auth-input bg-[#F8FAFC] border-[#E2E8F0]"
+                    >
+                  </div>
+                </div>
+
+                <div>
+                  <label for="regName" class="block text-xs font-bold text-[#1E293B] mb-1.5">ชื่อ-นามสกุลจริง (Full Name) <span class="text-[#9A3E24]">*</span></label>
+                  <div class="auth-input-wrap">
+                    <span class="auth-input-icon">${userIconSvg}</span>
+                    <input
+                      type="text"
+                      id="regName"
+                      required
+                      autocomplete="name"
+                      placeholder="เช่น นายสมชาย ใจดี"
+                      class="auth-input bg-[#F8FAFC] border-[#E2E8F0]"
+                    >
+                  </div>
+                </div>
+
+                <div>
+                  <label for="regPosition" class="block text-xs font-bold text-[#1E293B] mb-1.5">ระดับ / ตำแหน่ง (Position) <span class="text-[#9A3E24]">*</span></label>
+                  <div class="auth-input-wrap">
+                    <span class="auth-input-icon">${briefcaseIconSvg}</span>
+                    ${this.positions.length > 0 ? `
+                      <select id="regPosition" required class="auth-input auth-select">
+                        ${this.buildPositionOptionsHtml('', '-- เลือกระดับ / ตำแหน่ง --', false)}
+                      </select>
+                      <span class="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#475569]">
+                        ${chevronDownSvg}
+                      </span>
+                    ` : `
+                      <input
+                        type="text"
+                        id="regPosition"
+                        required
+                        placeholder="เช่น ช่างซ่อมบำรุง, พนักงานคุมเครื่อง"
+                        class="auth-input bg-[#F8FAFC] border-[#E2E8F0]"
+                      >
+                    `}
+                  </div>
+                </div>
+
+                <div>
+                  <label for="regPassword" class="block text-xs font-bold text-[#1E293B] mb-1.5">รหัสผ่าน (Password) <span class="text-[#9A3E24]">*</span></label>
+                  <div class="auth-input-wrap">
+                    <span class="auth-input-icon">${lockIconSvg}</span>
+                    <input
+                      type="password"
+                      id="regPassword"
+                      required
+                      minlength="6"
+                      autocomplete="new-password"
+                      placeholder="กำหนดรหัสผ่าน (อย่างน้อย 6 ตัวอักษร)"
+                      class="auth-input auth-input-pwd bg-[#F8FAFC] border-[#E2E8F0]"
+                    >
+                    <button
+                      type="button"
+                      id="regPwdEye"
+                      onclick="App.togglePasswordVisibility('regPassword', 'regPwdEye')"
+                      class="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#7C8898] hover:text-[#9A3E24] transition"
+                      title="แสดง/ซ่อนรหัสผ่าน"
+                    >
+                      ${eyeIconSvg}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label for="regConfirmPassword" class="block text-xs font-bold text-[#1E293B] mb-1.5">ยืนยันรหัสผ่าน (Confirm Password) <span class="text-[#9A3E24]">*</span></label>
+                  <div class="auth-input-wrap">
+                    <span class="auth-input-icon">${lockIconSvg}</span>
+                    <input
+                      type="password"
+                      id="regConfirmPassword"
+                      required
+                      minlength="6"
+                      autocomplete="new-password"
+                      placeholder="กรอกรหัสผ่านอีกครั้ง"
+                      class="auth-input auth-input-pwd bg-[#F8FAFC] border-[#E2E8F0]"
+                    >
+                    <button
+                      type="button"
+                      id="regConfirmPwdEye"
+                      onclick="App.togglePasswordVisibility('regConfirmPassword', 'regConfirmPwdEye')"
+                      class="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#7C8898] hover:text-[#9A3E24] transition"
+                      title="แสดง/ซ่อนรหัสผ่าน"
+                    >
+                      ${eyeIconSvg}
+                    </button>
+                  </div>
+                </div>
+
+                <button type="submit" id="registerSubmitBtn" class="auth-btn-primary mt-2">
+                  ลงทะเบียนสมัครสมาชิก
+                </button>
+              </form>
+
+              <div class="text-center mt-6">
+                <button type="button" onclick="App.toggleAuthTab('login')" class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5C4E44] hover:text-[#9A3E24] transition">
+                  <span>&larr;</span>
+                  <span>กลับสู่หน้าเข้าสู่ระบบ</span>
+                </button>
+              </div>
+            </div>
           ` : ''}
         </div>
       </div>
@@ -5100,23 +5262,36 @@ const App = {
   },
 
   toggleAuthTab(tab) {
-    const loginForm = document.getElementById('loginForm');
-    const registerForm = document.getElementById('registerForm');
-    const tabLogin = document.getElementById('tabLoginBtn');
-    const tabReg = document.getElementById('tabRegisterBtn');
-    if (!loginForm || !registerForm || !tabLogin || !tabReg) return;
+    const loginView = document.getElementById('loginView');
+    const registerView = document.getElementById('registerView');
+    if (!loginView || !registerView) return;
 
     if (tab === 'login') {
-      loginForm.classList.remove('hidden');
-      registerForm.classList.add('hidden');
-      tabLogin.className = 'flex-1 pb-2 text-sm font-bold border-b-2 border-amber-500 text-slate-800';
-      tabReg.className = 'flex-1 pb-2 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-600';
+      loginView.classList.remove('hidden');
+      registerView.classList.add('hidden');
+      setTimeout(() => document.getElementById('loginUsername')?.focus(), 30);
     } else {
-      loginForm.classList.add('hidden');
-      registerForm.classList.remove('hidden');
-      tabReg.className = 'flex-1 pb-2 text-sm font-bold border-b-2 border-amber-500 text-slate-800';
-      tabLogin.className = 'flex-1 pb-2 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-600';
+      loginView.classList.add('hidden');
+      registerView.classList.remove('hidden');
+      setTimeout(() => document.getElementById('regUsername')?.focus(), 30);
     }
+  },
+
+  togglePasswordVisibility(inputId, btnId) {
+    const input = document.getElementById(inputId);
+    const btn = document.getElementById(btnId);
+    if (!input) return;
+    const willShow = input.type === 'password';
+    input.type = willShow ? 'text' : 'password';
+    if (btn) {
+      btn.innerHTML = willShow
+        ? '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"/></svg>'
+        : '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>';
+    }
+  },
+
+  showForgotPasswordHint() {
+    this.showToast('หากลืมรหัสผ่าน กรุณาติดต่อผู้ดูแลระบบ (Admin) เพื่อตั้งค่ารหัสผ่านใหม่ให้คุณในเมนูจัดการบัญชี', 'info');
   },
 
   async handleInitialSetup(e) {
@@ -5166,6 +5341,19 @@ const App = {
 
   async handleRegister(e) {
     e.preventDefault();
+    const password = document.getElementById('regPassword')?.value || '';
+    const confirmPassword = document.getElementById('regConfirmPassword')?.value || '';
+    if (password.length < 6) {
+      this.showToast('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร', 'info');
+      document.getElementById('regPassword')?.focus();
+      return;
+    }
+    if (password !== confirmPassword) {
+      this.showToast('รหัสผ่านและยืนยันรหัสผ่านไม่ตรงกัน กรุณาตรวจสอบอีกครั้ง', 'info');
+      document.getElementById('regConfirmPassword')?.focus();
+      return;
+    }
+
     const btn = document.getElementById('registerSubmitBtn');
     if (btn) btn.disabled = true;
 
@@ -5173,7 +5361,7 @@ const App = {
       const res = await window.ApiClient.register({
         name: document.getElementById('regName').value,
         username: document.getElementById('regUsername').value,
-        password: document.getElementById('regPassword').value,
+        password,
         position: document.getElementById('regPosition').value
       });
 
