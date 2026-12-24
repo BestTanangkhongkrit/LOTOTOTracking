@@ -341,6 +341,37 @@ const ApiClient = {
       method: 'POST',
       body: payload
     });
+  },
+
+  async downloadBackup() {
+    const token = this.getToken();
+    try {
+      const response = await fetch(`${API_BASE}/admin/backup`, {
+        method: 'GET',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (!response.ok) {
+        let msg = `ไม่สามารถสำรองข้อมูลได้ (HTTP ${response.status})`;
+        try {
+          const data = await response.json();
+          if (data && data.message) msg = data.message;
+        } catch (_) {}
+        return { success: false, message: msg };
+      }
+      const blob = await response.blob();
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `lototo-backup-${dateStr}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return { success: true, message: `ดาวน์โหลดไฟล์สำรองข้อมูล lototo-backup-${dateStr}.json เรียบร้อย` };
+    } catch (err) {
+      return { success: false, message: 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อสำรองข้อมูลได้' };
+    }
   }
 };
 

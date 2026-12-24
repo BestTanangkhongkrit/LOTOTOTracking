@@ -1,9 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 const { createApp } = require('../backend/app');
 const AzureBlobStorageService = require('../backend/azure_storage');
+const { LocalDatabaseService } = require('../backend/local_db');
+const { LocalPhotoStorageService } = require('../backend/local_storage');
 const LototoCalculationEngine = require('../backend/calculation_engine');
 
 function createTestConfig(overrides = {}) {
@@ -2061,4 +2066,123 @@ test('Linked Machine -> Position -> Multi-key & Accessories CRUD and atomic borr
     headers: { Authorization: `Bearer ${adminToken}` }
   });
   assert.equal(delMch.status, 200);
+});
+
+test('Azure Free Plan mode: LocalDatabaseService + LocalPhotoStorageService persistence, signed photo URLs, backup, and cleanup', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lototo-free-test-'));
+  t.after(() => {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {}
+  });
+
+  const config = createTestConfig({ storageMode: 'free', dataDir: tmpDir });
+  const localDb = new LocalDatabaseService(tmpDir);
+  await localDb.ensureSchema();
+  const localStorage = new LocalPhotoStorageService({
+    dataDir: tmpDir,
+    sasExpiryHours: 24,
+    getSigningSecret: () => config.auth.jwtSecret
+  });
+
+  const { server, baseUrl } = await startTestServer(localDb, localStorage, { storageMode: 'free', dataDir: tmpDir });
+  t.after(() => server.close());
+
+  // 1. /api/status reports free mode ONLINE with storageStats
+  const statusRes = await jsonFetch(`${baseUrl}/api/status`);
+  assert.equal(statusRes.status, 200);
+  assert.equal(statusRes.data.storageMode, 'free');
+  assert.equal(statusRes.data.databaseConnected, true);
+  assert.equal(statusRes.data.azureStorageConnected, true);
+  assert.ok(statusRes.data.storageStats);
+  assert.equal(statusRes.data.storageStats.quotaMb, 1024);
+
+  // 2. Setup initial admin
+  const setupRes = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'free_admin',
+      password: 'Password123',
+      name: 'ผู้ดูแล Free Plan',
+      position: 'หัวหน้างาน',
+      responsible_area: 'PD1 Pack'
+    }
+  });
+  assert.equal(setupRes.status, 201);
+  const adminToken = setupRes.data.token;
+  const adminId = setupRes.data.user.id;
+
+  // 3. Verify auto-seeded Line Ice (4 machines) + Line 1 (6 machines) = 10 machines & 27 keys
+  const mchRes = await jsonFetch(`${baseUrl}/api/machines`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(mchRes.status, 200);
+  assert.equal(mchRes.data.machines.length, 10);
+
+  const eqRes = await jsonFetch(`${baseUrl}/api/equipment`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(eqRes.status, 200);
+  assert.equal(eqRes.data.equipment.length, 27);
+
+  // 4. Create multi-key request with local photo upload (Line 1 Doody: electric + pneumatic keys)
+  const doody = mchRes.data.machines.find(m => m.name === 'Doody Line 1');
+  assert.ok(doody);
+  const borrowRes = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      machine_id: doody.id,
+      machine_position: 'ช่างซ่อมบำรุง',
+      lototo_codes: [
+        { code: 'E 321', label: 'E 321', key_type: 'ELECTRIC', color: 'สีฟ้า' },
+        { code: 'V 66', label: 'V 66', key_type: 'PNEUMATIC', color: 'สีเหลือง' }
+      ],
+      work_description: 'Free plan test with photo',
+      photo_name: 'lock.png',
+      photo_mime_type: 'image/png',
+      photo_base64: 'data:image/png;base64,iVBORw0KGgo=',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      approval_status: 'APPROVED',
+      approver_id: adminId,
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(borrowRes.status, 201);
+  const reqId = borrowRes.data.request.id;
+  const signedPhotoUrl = borrowRes.data.request.isolation_photo_url;
+  assert.match(signedPhotoUrl, /^\/api\/uploads\/.*\?exp=\d+&sig=[a-f0-9]+$/);
+
+  // 5. Signed local photo URL serves image (200); tampered signature fails (403)
+  const photoOk = await fetch(`${baseUrl}${signedPhotoUrl}`);
+  assert.equal(photoOk.status, 200);
+  assert.equal(photoOk.headers.get('content-type'), 'image/png');
+
+  const photoTampered = await fetch(`${baseUrl}${signedPhotoUrl}00`);
+  assert.equal(photoTampered.status, 403);
+
+  // 6. Admin backup endpoint exports full snapshot without password hashes
+  const backupRes = await jsonFetch(`${baseUrl}/api/admin/backup`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(backupRes.status, 200);
+  assert.equal(backupRes.data.users.length, 1);
+  assert.equal(backupRes.data.users[0].password_hash, undefined);
+  assert.equal(backupRes.data.machines.length, 10);
+  assert.equal(backupRes.data.requests.length, 1);
+
+  // 7. Verify data survives cold restart (fresh LocalDatabaseService instance reading same tmpDir)
+  const restartedDb = new LocalDatabaseService(tmpDir);
+  await restartedDb.ensureSchema();
+  assert.equal(await restartedDb.getUserCount(), 1);
+  const savedReqs = await restartedDb.listRequests();
+  assert.equal(savedReqs.length, 1);
+  assert.equal(savedReqs[0].id, reqId);
+
+  // 8. Deleting request cleans up local photo file on disk to save F1 storage
+  const delRes = await jsonFetch(`${baseUrl}/api/requests/${encodeURIComponent(reqId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delRes.status, 200);
+  const photoAfterDel = await fetch(`${baseUrl}${signedPhotoUrl}`);
+  assert.equal(photoAfterDel.status, 404);
 });

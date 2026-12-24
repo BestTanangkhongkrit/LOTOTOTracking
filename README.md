@@ -33,12 +33,13 @@ Web Application สำหรับควบคุมและบริหาร�
 
 ---
 
-### ☁️ โครงสร้างการจัดเก็บบน Microsoft Azure
+### ☁️ โครงสร้างการจัดเก็บบน Microsoft Azure (รองรับ Free Plan F1 ฟรีถาวร)
 
-- **Azure SQL Database** (`backend/db.js`, `backend/database/schema.sql`):
-  - ตาราง `Users`, `LototoEquipment`, `ApprovalRequests`, `ApprovalHistory`
-- **Azure Blob Storage** (`backend/azure_storage.js`):
-  - ใช้ `@azure/storage-blob` อัปโหลดไฟล์รูปภาพจุดตัดแยกเข้า Container และสร้าง Read SAS URL ชั่วคราว
+- **โหมดเริ่มต้น (`STORAGE_MODE=free` — Azure App Service F1 ฟรี \$0/เดือน)**:
+  - เก็บฐานข้อมูลแบบ Embedded Persistent (`backend/local_db.js`) และรูปถ่ายพร้อม Signed URL (`backend/local_storage.js`) บนพื้นที่ถาวร `/home/lototo-data` ของ Azure App Service (ไม่หายเมื่อ Deploy/รีสตาร์ต และไม่มีปัญหา DB หลับ/โควตาหมด)
+  - บีบอัดรูปถ่ายอัตโนมัติบนเบราว์เซอร์ก่อนอัปโหลด พร้อมปุ่ม **สำรองข้อมูล (Backup JSON)** สำหรับ Admin
+- **โหมด Azure SQL + Blob (`STORAGE_MODE=azure` — ทางเลือก)**:
+  - รองรับสลับไปใช้ Azure SQL Database (`backend/db.js`, `backend/database/schema.sql`) และ Azure Blob Storage (`backend/azure_storage.js`) ได้ทันทีเมื่อตั้งค่า `STORAGE_MODE=azure`
 
 ---
 

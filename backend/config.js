@@ -2,7 +2,30 @@
  * Centralized Environment & Runtime Configuration
  */
 
+const path = require('path');
 require('dotenv').config();
+
+function resolveDefaultDataDir() {
+  if (process.env.DATA_DIR && String(process.env.DATA_DIR).trim()) {
+    return path.resolve(String(process.env.DATA_DIR).trim());
+  }
+  // On Microsoft Azure App Service (Linux or Windows), /home persists across restarts & deployments
+  if (process.env.WEBSITE_SITE_NAME) {
+    if (process.platform === 'win32') {
+      return path.join(process.env.HOME || 'D:\\home', 'lototo-data');
+    }
+    return '/home/lototo-data';
+  }
+  return path.join(__dirname, '..', 'data');
+}
+
+function resolveStorageMode() {
+  const raw = String(process.env.STORAGE_MODE || 'free').trim().toLowerCase();
+  if (raw === 'azure' || raw === 'azure-sql' || raw === 'sql') {
+    return 'azure';
+  }
+  return 'free';
+}
 
 function parseBoolean(value, defaultValue) {
   if (value === undefined || value === null || value === '') return defaultValue;
@@ -30,6 +53,8 @@ function isPlaceholder(value) {
 const config = {
   port: parseIntOrDefault(process.env.PORT, 5000),
   nodeEnv: process.env.NODE_ENV || 'production',
+  storageMode: resolveStorageMode(),
+  dataDir: resolveDefaultDataDir(),
 
   auth: {
     jwtSecret: isPlaceholder(process.env.JWT_SECRET) ? '' : process.env.JWT_SECRET.trim(),
@@ -72,10 +97,12 @@ const config = {
   },
 
   get isSqlConfigured() {
+    if (this.storageMode === 'free') return true;
     return Boolean(this.sql.server && this.sql.database && this.sql.user && this.sql.password);
   },
 
   get isStorageConfigured() {
+    if (this.storageMode === 'free') return true;
     return Boolean(this.storage.connectionString && this.storage.containerName);
   },
 
@@ -86,12 +113,14 @@ const config = {
   getMissingConfigKeys() {
     const missing = [];
     if (!this.auth.jwtSecret || this.auth.jwtSecret.length < 16) missing.push('JWT_SECRET');
-    if (!this.sql.server) missing.push('AZURE_SQL_SERVER');
-    if (!this.sql.database) missing.push('AZURE_SQL_DATABASE');
-    if (!this.sql.user) missing.push('AZURE_SQL_USER');
-    if (!this.sql.password) missing.push('AZURE_SQL_PASSWORD');
-    if (!this.storage.connectionString) missing.push('AZURE_STORAGE_CONNECTION_STRING');
-    if (!this.storage.containerName) missing.push('AZURE_STORAGE_CONTAINER_NAME');
+    if (this.storageMode !== 'free') {
+      if (!this.sql.server) missing.push('AZURE_SQL_SERVER');
+      if (!this.sql.database) missing.push('AZURE_SQL_DATABASE');
+      if (!this.sql.user) missing.push('AZURE_SQL_USER');
+      if (!this.sql.password) missing.push('AZURE_SQL_PASSWORD');
+      if (!this.storage.connectionString) missing.push('AZURE_STORAGE_CONNECTION_STRING');
+      if (!this.storage.containerName) missing.push('AZURE_STORAGE_CONTAINER_NAME');
+    }
     return missing;
   }
 };

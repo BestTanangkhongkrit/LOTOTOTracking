@@ -1,67 +1,56 @@
-# คู่มือการ Deploy ระบบ LOTOTO Safety Management บน Microsoft Azure
+# คู่มือการ Deploy ระบบ LOTOTO Safety Management บน Microsoft Azure Free Plan (F1)
 
-ระบบนี้เป็น Full-Stack Web Application (Node.js / Express + Microsoft Azure SQL Database + Microsoft Azure Blob Storage)
+ระบบถูกปรับให้ทำงานบน **Microsoft Azure App Service Free Plan (F1 — \$0/เดือน)** ได้ทันทีโดย**ไม่ต้องสร้าง Azure SQL Database และไม่ต้องสร้าง Azure Blob Storage**
 
 ---
 
-### 1. เตรียมทรัพยากรบน Microsoft Azure Portal
+### ข้อดีของโหมด Azure Free Plan (`STORAGE_MODE=free` — ค่าเริ่มต้น)
 
-1. **Microsoft Azure SQL Database**
-   - สร้าง SQL Server และ Database (เช่น `lototo_safety_db`)
-   - เปิด Firewall rule ให้ **Allow Azure services and resources to access this server**
-   - (ไม่บังคับ) สามารถรันไฟล์ `backend/database/schema.sql` ล่วงหน้า หรือเปิด `AUTO_INIT_SCHEMA=true` เพื่อให้ระบบสร้างตารางอัตโนมัติเมื่อเริ่มต้นทำงาน
+- **ฟรีถาวรบน App Service F1 อย่างเดียว**: ไม่เสียค่าฐานข้อมูล SQL และไม่มีปัญหาฐานข้อมูล Serverless หลับ (Auto-pause) หรือโควตา vCore หมด
+- **เก็บข้อมูลถาวรบน `/home/lototo-data`**: บน Azure App Service โฟลเดอร์ `/home` เป็นพื้นที่จัดเก็บถาวร (1 GB ฟรี) แยกออกจากโค้ดเว็บ (`/home/site/wwwroot`) ทำให้ข้อมูลผู้ใช้ ประวัติการยืม–คืน และรูปถ่าย**ไม่หาย**เมื่อ Deploy ใหม่หรือรีสตาร์ตเครื่อง
+- **ประหยัดพื้นที่และ CPU สำหรับแพลน F1**:
+  - บีบอัดรูปถ่ายอัตโนมัติบนเบราว์เซอร์ก่อนอัปโหลด (สูงสุด 1280px, ~100–200 KB/รูป รองรับได้หลายพันรูปใน 1 GB)
+  - ลบรูปถ่ายอัตโนมัติเมื่อ Admin ลบรายการยืม–คืน เพื่อคืนพื้นที่ดิสก์
+  - ลดภาระ CPU ของการเข้ารหัสรหัสผ่าน (`bcrypt` cost 10) เพื่อให้ใช้งานภายใต้โควตา 60 CPU นาที/วัน ได้ลื่นไหล
+  - แยกเฉพาะไฟล์ที่จำเป็นตอน Deploy (ไม่ส่งไฟล์ Excel และไฟล์ทดสอบขึ้น App Service)
+- **สำรองข้อมูลได้ 1 คลิก**: Admin สามารถกดปุ่ม **💾 สำรองข้อมูล (Backup JSON)** ที่ด้านล่างหน้าภาพรวมเพื่อดาวน์โหลดไฟล์สำรองข้อมูลได้ตลอดเวลา
 
-2. **Microsoft Azure Storage Account (Blob Storage)**
-   - สร้าง Storage Account (รองรับทั้งแบบ Private Container โดยระบบจะสร้าง Read SAS URL ชั่วคราวให้โดยอัตโนมัติ)
-   - คัดลอก **Connection String** จากเมนู **Security + networking > Access keys**
-   - สร้าง Container (ค่าเริ่มต้น: `lototo-isolation-photos`)
+---
 
-3. **Microsoft Azure App Service (Web App)**
-   - สร้าง **Web App** โดยเลือก Runtime stack เป็น **Node 20 LTS** (หรือใหม่กว่า) บน **Linux**
-   - ตรวจสอบ Startup Command (ค่าเริ่มต้น `npm start` หรือ `node backend/server.js`)
+### 1. เตรียมทรัพยากรบน Microsoft Azure Portal (ใช้แค่ 1 อย่าง!)
+
+1. สร้าง **Azure App Service (Web App)**
+   - **Pricing Plan**: เลือก **Free F1** (\$0/เดือน)
+   - **Runtime stack**: **Node 20 LTS** หรือ **Node 24 LTS** (Linux)
+   - **Startup Command**: `npm start` (หรือปล่อยว่างตามค่าเริ่มต้น)
+
+*(หากก่อนหน้านี้เคยสร้าง Azure SQL Database หรือ Storage Account ไว้ สามารถลบหรือหยุดเพื่อประหยัดค่าใช้จ่าย/เครดิตได้เลยครับ)*
 
 ---
 
 ### 2. ตั้งค่า Environment Variables บน Azure Portal
 
-เข้าไปที่ App Service > **Settings > Environment variables > App settings** แล้วเพิ่มตัวแปรต่อไปนี้:
+เข้าไปที่ App Service > **Settings > Environment variables > App settings**:
 
-| ชื่อตัวแปร (Name) | ค่าที่แนะนำ (Value) | คำอธิบาย |
+| ชื่อตัวแปร (Name) | ค่าที่แนะนำ (Value) | จำเป็นหรือไม่ |
 |---|---|---|
-| `NODE_ENV` | `production` | โหมด Production |
-| `JWT_SECRET` | `<สตริงสุ่มความยาว 32+ ตัวอักษร>` | คีย์ลับสำหรับลงนาม JWT Token (จำเป็น) |
-| `JWT_EXPIRES_IN` | `12h` | อายุเซสชันของ Token |
-| `ALLOW_SELF_REGISTER` | `true` | เปิด/ปิดการสมัครสมาชิกด้วยตนเอง (`false` หากให้ Admin สร้างให้เท่านั้น) |
-| `AUTO_INIT_SCHEMA` | `true` | สร้างตารางใน Azure SQL อัตโนมัติหากยังไม่มี |
-| `SCM_DO_BUILD_DURING_DEPLOYMENT` | `true` | ให้ Azure รัน `npm install` อัตโนมัติตอน Deploy |
-| `AZURE_SQL_SERVER` | `<server>.database.windows.net` | Hostname ของ Azure SQL Server |
-| `AZURE_SQL_DATABASE` | `lototo_safety_db` | ชื่อฐานข้อมูล |
-| `AZURE_SQL_USER` | `<sql_user>` | ชื่อผู้ใช้ SQL |
-| `AZURE_SQL_PASSWORD` | `<sql_password>` | รหัสผ่าน SQL |
-| `AZURE_SQL_PORT` | `1433` | พอร์ต SQL Server |
-| `AZURE_SQL_ENCRYPT` | `true` | บังคับเข้ารหัส TLS |
-| `AZURE_SQL_TRUST_SERVER_CERTIFICATE` | `false` | ใช้ `false` สำหรับ Azure SQL |
-| `AZURE_STORAGE_ACCOUNT_NAME` | `<storage_account>` | ชื่อ Storage Account |
-| `AZURE_STORAGE_CONTAINER_NAME` | `lototo-isolation-photos` | ชื่อ Blob Container สำหรับเก็บรูปถ่าย |
-| `AZURE_STORAGE_CONNECTION_STRING` | `<connection_string>` | Connection String ของ Storage Account |
-| `AZURE_SAS_EXPIRY_HOURS` | `24` | อายุของ Read SAS URL สำหรับแสดงรูปภาพ |
+| `JWT_SECRET` | `<สตริงสุ่มยาว 32+ ตัวอักษร>` | แนะนำ *(หากไม่ตั้ง ระบบสร้างและเก็บไว้ใน `/home/lototo-data/.jwt_secret` ให้อัตโนมัติ)* |
+| `STORAGE_MODE` | `free` | ไม่จำเป็น *(ค่าเริ่มต้นคือ `free` อยู่แล้ว)* |
+| `ALLOW_SELF_REGISTER` | `true` | ไม่จำเป็น *(ค่าเริ่มต้น `true`)* |
+
+*(ตัวแปร `AZURE_SQL_*` และ `AZURE_STORAGE_*` เดิมที่มีอยู่ใน Portal สามารถลบทิ้งได้เลย หรือปล่อยไว้ก็ได้ ระบบจะไม่นำไปใช้จนกว่าจะตั้ง `STORAGE_MODE=azure`)*
 
 ---
 
-### 3. Deploy โค้ดขึ้น Azure App Service
+### 3. Deploy และเริ่มใช้งาน
 
-- เชื่อมต่อผ่าน **Deployment Center** (GitHub / Azure Repos) หรืออัปโหลดผ่าน Azure CLI:
-  ```bash
-  az webapp up --name <your-app-name> --resource-group <your-rg> --runtime "NODE:20-lts"
-  ```
-- หลัง Deploy เสร็จ เปิด `https://<your-app-name>.azurewebsites.net/api/status` เพื่อตรวจสอบสถานะ:
-  - `databaseConnected: true`
-  - `azureStorageConnected: true`
-  - `authConfigured: true`
+1. Push โค้ดขึ้น GitHub (`main`) — GitHub Actions จะรันเทสต์และส่งเฉพาะไฟล์ที่จำเป็นขึ้น Azure App Service อัตโนมัติ
+2. เปิดหน้าเว็บ `https://<your-app-name>.azurewebsites.net`
+   - ตรวจสอบสถานะได้ที่ `/api/status` (จะแสดง `storageMode: "free"`, `databaseConnected: true`, `status: "ONLINE"`)
+3. ครั้งแรกที่เปิดระบบกับพื้นที่ `/home/lototo-data` ใหม่ ระบบจะแสดงหน้า **ตั้งค่าผู้ดูแลระบบคนแรก (Admin)** พร้อมนำเข้าข้อมูลตำแหน่ง พื้นที่ทำงาน เช็คลิสต์ และเครื่องจักร **Line Ice + Line 1** ให้อัตโนมัติทันที
 
 ---
 
-### 4. การตั้งค่าผู้ดูแลระบบคนแรก (Initial Admin Setup)
+### 4. การสลับกลับไปใช้ Azure SQL + Blob ในอนาคต (ทางเลือก)
 
-- เมื่อเปิดหน้าเว็บครั้งแรกกับฐานข้อมูลที่ยังไม่มีผู้ใช้ ระบบจะแสดงหน้า **ตั้งค่าผู้ดูแลระบบคนแรก** อัตโนมัติ เพื่อสร้างบัญชี `ADMIN` แรกอย่างปลอดภัย (หน้านี้จะถูกล็อกถาวรทันทีเมื่อมีบัญชีผู้ใช้อย่างน้อย 1 บัญชีในระบบ)
-- หรือสามารถกำหนดผ่าน Environment Variables (`BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD`) เพื่อให้ระบบสร้างให้อัตโนมัติตอนสตาร์ทเซิร์ฟเวอร์
+หากในอนาคตต้องการอัปเกรดไปใช้ Azure SQL Database + Azure Blob Storage เพียงตั้งค่า `STORAGE_MODE=azure` พร้อมตัวแปร `AZURE_SQL_*` และ `AZURE_STORAGE_*` ใน Azure Portal ระบบจะสลับไปใช้ฐานข้อมูล Azure SQL และ Blob Storage ได้ทันทีโดยไม่ต้องแก้โค้ด

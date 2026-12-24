@@ -66,6 +66,89 @@ function splitKeyInputList(rawText) {
     .filter(Boolean);
 }
 
+function formatStorageBytes(bytes) {
+  const num = Number(bytes || 0);
+  if (num < 1024) return `${num} B`;
+  if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+  return `${(num / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function compressImageFileToDataUrl(file, maxDim = 1280, quality = 0.78) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
+    reader.onload = (ev) => {
+      const originalDataUrl = ev.target.result;
+      const mimeType = (file.type || 'image/jpeg').toLowerCase();
+      // Keep tiny images or HEIC as-is
+      if (file.size <= 150 * 1024 || mimeType.includes('heic') || mimeType.includes('heif')) {
+        resolve({
+          dataUrl: originalDataUrl,
+          mimeType: file.type || 'image/jpeg',
+          fileName: file.name,
+          sizeBytes: file.size
+        });
+        return;
+      }
+
+      const img = new Image();
+      img.onerror = () => {
+        resolve({
+          dataUrl: originalDataUrl,
+          mimeType: file.type || 'image/jpeg',
+          fileName: file.name,
+          sizeBytes: file.size
+        });
+      };
+      img.onload = () => {
+        try {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxDim || h > maxDim) {
+            const scale = Math.min(maxDim / w, maxDim / h);
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
+          const approxBytes = Math.round((compressedDataUrl.length * 3) / 4);
+          if (approxBytes < file.size) {
+            const baseName = file.name.replace(/\.[^.]+$/, '') || 'photo';
+            resolve({
+              dataUrl: compressedDataUrl,
+              mimeType: 'image/jpeg',
+              fileName: `${baseName}.jpg`,
+              sizeBytes: approxBytes
+            });
+          } else {
+            resolve({
+              dataUrl: originalDataUrl,
+              mimeType: file.type || 'image/jpeg',
+              fileName: file.name,
+              sizeBytes: file.size
+            });
+          }
+        } catch (_) {
+          resolve({
+            dataUrl: originalDataUrl,
+            mimeType: file.type || 'image/jpeg',
+            fileName: file.name,
+            sizeBytes: file.size
+          });
+        }
+      };
+      img.src = originalDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 function getWorkAreaSubRank(area) {
   const name = String((area && area.name) || '').trim();
   const mainArea = String((area && area.main_area) || '').trim().toUpperCase();
@@ -498,6 +581,7 @@ const App = {
     ];
     if (this.isAdmin()) {
       tasks.push(window.ApiClient.getUsers());
+      tasks.push(window.ApiClient.getStatus());
     }
 
     const results = await Promise.all(tasks);
@@ -521,6 +605,9 @@ const App = {
     this.checklistItemsLoaded = true;
     this.machines = Array.isArray(results[7]) ? results[7] : [];
     this.users = this.isAdmin() ? (results[8] || []) : [];
+    if (this.isAdmin() && results[9]) {
+      this.serverStatus = results[9];
+    }
   },
 
   findWorkAreaForMachine(machine) {
@@ -2190,8 +2277,51 @@ const App = {
             </div>
           `}
         </div>
+
+        ${admin ? `
+          <!-- Azure Free Plan Persistent Storage & Backup Bar (Admin Only) -->
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <span class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center text-base shrink-0">☁️</span>
+              <div class="text-xs">
+                <div class="font-bold text-slate-800 flex items-center gap-2 flex-wrap">
+                  <span>พื้นที่จัดเก็บข้อมูลบน Azure App Service</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    ${this.serverStatus && this.serverStatus.storageMode === 'azure' ? 'Azure SQL + Blob' : 'Azure Free Plan (F1)'}
+                  </span>
+                </div>
+                <div class="text-[11px] text-slate-500 mt-0.5">
+                  ${this.serverStatus && this.serverStatus.storageStats
+                    ? `ใช้งานแล้ว <strong>${escapeHtml(formatStorageBytes(this.serverStatus.storageStats.totalBytes))}</strong> / ${this.serverStatus.storageStats.quotaMb} MB (ฐานข้อมูล ${escapeHtml(formatStorageBytes(this.serverStatus.storageStats.dbSizeBytes))} • รูปถ่าย ${this.serverStatus.storageStats.uploadCount} รูป / ${escapeHtml(formatStorageBytes(this.serverStatus.storageStats.uploadsBytes))})`
+                    : 'เก็บข้อมูลถาวรและบีบอัดรูปถ่ายอัตโนมัติสำหรับประหยัดพื้นที่'}
+                </div>
+              </div>
+            </div>
+            <button type="button" id="downloadBackupBtn" onclick="App.handleDownloadBackup()" class="px-3.5 py-2 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-xl shadow-sm transition shrink-0">
+              💾 สำรองข้อมูล (Backup JSON)
+            </button>
+          </div>
+        ` : ''}
       </div>
     `;
+  },
+
+  async handleDownloadBackup() {
+    if (!this.isAdmin()) return;
+    const btn = document.getElementById('downloadBackupBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'กำลังสร้างไฟล์สำรอง...';
+    }
+    try {
+      const res = await window.ApiClient.downloadBackup();
+      this.showToast(res.message || (res.success ? 'สำรองข้อมูลเรียบร้อย' : 'สำรองข้อมูลไม่สำเร็จ'), res.success ? 'success' : 'info');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '💾 สำรองข้อมูล (Backup JSON)';
+      }
+    }
   },
 
   // --------------------------------------------------------------------------
@@ -3363,7 +3493,7 @@ const App = {
     this.triggerLiveCalculation();
   },
 
-  handlePhotoSelected(event) {
+  async handlePhotoSelected(event) {
     const file = event.target.files[0];
     if (!file) return;
 
@@ -3373,12 +3503,12 @@ const App = {
       return;
     }
 
-    this.selectedPhotoName = file.name;
-    this.selectedPhotoMimeType = file.type || 'image/jpeg';
+    try {
+      const processed = await compressImageFileToDataUrl(file);
+      this.selectedPhotoName = processed.fileName;
+      this.selectedPhotoMimeType = processed.mimeType;
+      this.selectedPhotoBase64 = processed.dataUrl;
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      this.selectedPhotoBase64 = e.target.result;
       const container = document.getElementById('photoPreviewContainer');
       const img = document.getElementById('photoPreviewImg');
       const nameElem = document.getElementById('photoFileName');
@@ -3387,13 +3517,14 @@ const App = {
       if (container && img && nameElem) {
         container.classList.remove('hidden');
         img.src = this.selectedPhotoBase64;
-        nameElem.innerText = file.name;
+        nameElem.innerText = processed.fileName;
         if (sizeElem) {
-          sizeElem.innerText = `ขนาด ${(file.size / 1024).toFixed(1)} KB`;
+          sizeElem.innerText = `ขนาด ${(processed.sizeBytes / 1024).toFixed(1)} KB (ปรับขนาดอัตโนมัติ)`;
         }
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      this.showToast(err.message || 'ไม่สามารถอ่านไฟล์รูปภาพได้', 'info');
+    }
   },
 
   clearSelectedPhoto() {
@@ -3405,7 +3536,7 @@ const App = {
     document.getElementById('photoPreviewContainer')?.classList.add('hidden');
   },
 
-  handleReturnPhotoSelected(event, requestId) {
+  async handleReturnPhotoSelected(event, requestId) {
     const file = event.target.files[0];
     if (!file) return;
 
@@ -3415,17 +3546,18 @@ const App = {
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
+    try {
+      const processed = await compressImageFileToDataUrl(file);
       this.returnPhotoDrafts[requestId] = {
-        base64: e.target.result,
-        name: file.name,
-        mimeType: file.type || 'image/jpeg',
-        sizeKb: (file.size / 1024).toFixed(1)
+        base64: processed.dataUrl,
+        name: processed.fileName,
+        mimeType: processed.mimeType,
+        sizeKb: (processed.sizeBytes / 1024).toFixed(1)
       };
       this.syncReturnPhotoPreviewUi(requestId);
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      this.showToast(err.message || 'ไม่สามารถอ่านไฟล์รูปภาพได้', 'info');
+    }
   },
 
   clearReturnPhoto(requestId) {
@@ -4956,15 +5088,20 @@ const App = {
     if (!this.serverStatus || (this.serverStatus.databaseConnected && this.serverStatus.authConfigured && this.serverStatus.azureStorageConnected)) {
       return '';
     }
+    const isFreeMode = this.serverStatus.storageMode === 'free';
     const missing = Array.isArray(this.serverStatus.missingConfig) ? this.serverStatus.missingConfig : [];
     const items = [];
-    if (!this.serverStatus.databaseConnected) items.push('การเชื่อมต่อ Azure SQL Database ยังไม่พร้อม');
+    if (!this.serverStatus.databaseConnected) {
+      items.push(isFreeMode ? 'พื้นที่จัดเก็บฐานข้อมูลบนเซิร์ฟเวอร์ยังไม่พร้อม' : 'การเชื่อมต่อ Azure SQL Database ยังไม่พร้อม');
+    }
     if (!this.serverStatus.authConfigured) items.push('ยังไม่ได้ตั้งค่า JWT_SECRET');
-    if (!this.serverStatus.azureStorageConnected) items.push('ยังไม่ได้ตั้งค่า Azure Blob Storage');
+    if (!this.serverStatus.azureStorageConnected) {
+      items.push(isFreeMode ? 'พื้นที่จัดเก็บรูปภาพยังไม่พร้อม' : 'ยังไม่ได้ตั้งค่า Azure Blob Storage');
+    }
 
     return `
       <div class="bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl p-4 text-xs space-y-1.5">
-        <div class="font-bold">⚠️ ระบบยังตั้งค่า Environment Variables ไม่ครบถ้วน</div>
+        <div class="font-bold">⚠️ ${missing.length > 0 ? 'ระบบยังตั้งค่า Environment Variables ไม่ครบถ้วน' : 'ไม่สามารถเชื่อมต่อระบบจัดเก็บข้อมูลได้ชั่วคราว'}</div>
         <ul class="list-disc list-inside space-y-0.5">
           ${items.map(msg => `<li>${escapeHtml(msg)}</li>`).join('')}
         </ul>
@@ -5732,9 +5869,12 @@ const App = {
     modal.className = 'fixed inset-0 z-[60] flex items-center justify-center p-4 modal-backdrop';
     modal.id = 'photoModal';
 
-    const containerLabel = containerName
-      ? `Service: Microsoft Azure Blob Storage Container "${escapeHtml(containerName)}"`
-      : 'Service: Microsoft Azure Blob Storage';
+    const isLocalStorage = containerName === 'local-persistent-uploads' || (this.serverStatus && this.serverStatus.storageMode === 'free');
+    const containerLabel = isLocalStorage
+      ? 'Service: Microsoft Azure App Service F1 Persistent Storage (/home)'
+      : containerName
+        ? `Service: Microsoft Azure Blob Storage Container "${escapeHtml(containerName)}"`
+        : 'Service: Microsoft Azure Blob Storage';
 
     modal.innerHTML = `
       <div class="bg-white rounded-2xl p-5 max-w-lg w-full shadow-2xl modal-content-animated space-y-4">
@@ -5747,12 +5887,12 @@ const App = {
         </div>
 
         <div class="rounded-xl overflow-hidden bg-slate-100 border border-slate-200 max-h-80 flex items-center justify-center min-h-[160px]">
-          <img src="${escapeHtml(photoUrl)}" onerror="this.outerHTML='<div class=\\'p-6 text-xs text-slate-500 text-center\\'>ไม่สามารถโหลดรูปภาพจาก Azure Blob Storage ได้</div>'" class="max-h-80 w-full object-contain">
+          <img src="${escapeHtml(photoUrl)}" onerror="this.outerHTML='<div class=\\'p-6 text-xs text-slate-500 text-center\\'>ไม่สามารถโหลดรูปภาพได้</div>'" class="max-h-80 w-full object-contain">
         </div>
 
         <div class="bg-blue-50 p-3 rounded-xl border border-blue-200 text-xs text-blue-900 space-y-1">
           <div class="font-bold flex items-center gap-1.5">
-            <span>☁️</span> Cloud Storage Endpoint
+            <span>☁️</span> ${isLocalStorage ? 'Azure Free Plan Storage' : 'Cloud Storage Endpoint'}
           </div>
           <div class="font-mono text-[11px] break-all text-blue-700">${escapeHtml(blobName || photoUrl)}</div>
           <div class="text-[10px] text-blue-500">${containerLabel}</div>

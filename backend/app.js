@@ -460,11 +460,31 @@ function createApp({ config, db, storage }) {
     asyncHandler(async (req, res) => {
       const dbConnected = await db.checkHealth();
       const missingConfig = config.getMissingConfigKeys();
+      const storageMode = config.storageMode || (db.mode === 'free' ? 'free' : 'azure');
       const allReady = dbConnected && config.isAuthConfigured && storage.isConfigured;
+
+      let storageStats = null;
+      if (storageMode === 'free') {
+        const dbSizeBytes = typeof db.getDbFileSizeBytes === 'function' ? db.getDbFileSizeBytes() : 0;
+        const uploadInfo = typeof storage.getUploadStats === 'function'
+          ? storage.getUploadStats()
+          : { uploadCount: 0, uploadsBytes: 0 };
+        storageStats = {
+          dbSizeBytes,
+          uploadsBytes: uploadInfo.uploadsBytes,
+          uploadCount: uploadInfo.uploadCount,
+          totalBytes: dbSizeBytes + uploadInfo.uploadsBytes,
+          quotaMb: 1024
+        };
+      }
 
       res.status(dbConnected && config.isAuthConfigured ? 200 : 503).json({
         status: allReady ? 'ONLINE' : 'MISCONFIGURED',
-        service: 'LOTOTO Safety System Backend (Production)',
+        service: storageMode === 'free'
+          ? 'LOTOTO Safety System Backend (Azure Free Plan)'
+          : 'LOTOTO Safety System Backend (Production)',
+        storageMode,
+        storageStats,
         timestamp: new Date().toISOString(),
         databaseConnected: dbConnected,
         azureStorageConnected: storage.isConfigured,
@@ -472,6 +492,70 @@ function createApp({ config, db, storage }) {
         allowSelfRegister: config.auth.allowSelfRegister,
         missingConfig
       });
+    })
+  );
+
+  // 1.5 Signed Local Persistent Photo Read Endpoint (Azure Free Plan)
+  app.get(
+    '/api/uploads/:blobName',
+    asyncHandler(async (req, res) => {
+      if (typeof storage.verifyReadSignature !== 'function' || typeof storage.resolvePhotoFile !== 'function') {
+        return res.status(404).json({ success: false, message: 'ไม่พบไฟล์รูปภาพ' });
+      }
+      const blobName = sanitizeText(req.params.blobName, 255);
+      const { exp, sig } = req.query || {};
+      if (!storage.verifyReadSignature(blobName, exp, sig)) {
+        return res.status(403).json({ success: false, message: 'ลิงก์ดูรูปภาพหมดอายุหรือไม่ถูกต้อง' });
+      }
+      const fileInfo = storage.resolvePhotoFile(blobName);
+      if (!fileInfo) {
+        return res.status(404).json({ success: false, message: 'ไม่พบไฟล์รูปภาพในระบบจัดเก็บ' });
+      }
+      res.setHeader('Content-Type', fileInfo.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      return res.sendFile(fileInfo.filePath);
+    })
+  );
+
+  // 1.6 Admin Full Data Backup Export (JSON snapshot without password hashes)
+  app.get(
+    '/api/admin/backup',
+    ensureAuthAndDbReady,
+    requireAuth,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      let snapshot;
+      if (typeof db.exportSnapshot === 'function') {
+        snapshot = await db.exportSnapshot();
+      } else {
+        const [users, equipment, workAreas, positions, responsibleAreas, checklistItems, machines, requests] = await Promise.all([
+          db.listUsers(),
+          db.listEquipment(),
+          db.listWorkAreas(),
+          db.listPositions(),
+          db.listResponsibleAreas(),
+          db.listChecklistItems(),
+          db.listMachines(),
+          db.listRequests()
+        ]);
+        snapshot = {
+          exported_at: new Date().toISOString(),
+          storage_mode: config.storageMode || 'azure',
+          users,
+          equipment,
+          workAreas,
+          positions,
+          responsibleAreas,
+          checklistItems,
+          machines,
+          requests
+        };
+      }
+      const dateStr = new Date().toISOString().slice(0, 10);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="lototo-backup-${dateStr}.json"`);
+      return res.send(JSON.stringify(snapshot, null, 2));
     })
   );
 
@@ -529,7 +613,7 @@ function createApp({ config, db, storage }) {
         });
       }
 
-      const passwordHash = await bcrypt.hash(password, 12);
+      const passwordHash = await bcrypt.hash(password, 10);
       const user = await db.createUser({
         id: `USR-${Date.now()}`,
         username,
@@ -648,7 +732,7 @@ function createApp({ config, db, storage }) {
         });
       }
 
-      const passwordHash = await bcrypt.hash(password, 12);
+      const passwordHash = await bcrypt.hash(password, 10);
       const user = await db.createUser({
         id: `USR-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
         username,
@@ -740,7 +824,7 @@ function createApp({ config, db, storage }) {
             message: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร'
           });
         }
-        updateFields.password_hash = await bcrypt.hash(password, 12);
+        updateFields.password_hash = await bcrypt.hash(password, 10);
       }
 
       const updated = await db.updateUser(id, updateFields);
@@ -769,7 +853,7 @@ function createApp({ config, db, storage }) {
       return res.status(409).json({ success: false, message: 'ชื่อผู้ใช้นี้มีในระบบแล้ว' });
     }
 
-    const passwordHash = await bcrypt.hash(password, 12);
+    const passwordHash = await bcrypt.hash(password, 10);
     const created = await db.createUser({
       id: `USR-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       username,
@@ -2172,6 +2256,15 @@ function createApp({ config, db, storage }) {
           success: false,
           message: 'ไม่พบรายการที่ต้องการลบ'
         });
+      }
+
+      if (typeof storage.deletePhoto === 'function') {
+        if (deleted.azure_blob_blobname) {
+          await storage.deletePhoto(deleted.azure_blob_blobname);
+        }
+        if (deleted.return_azure_blob_blobname) {
+          await storage.deletePhoto(deleted.return_azure_blob_blobname);
+        }
       }
 
       return res.json({
