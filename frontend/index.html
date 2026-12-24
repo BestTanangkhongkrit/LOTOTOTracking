@@ -85,10 +85,14 @@
           </button>
         </nav>
 
-        <!-- Right: User Profile & Logout (Visible when authenticated) -->
+        <!-- Right: User Profile, Manual Sync & Logout (Visible when authenticated) -->
         <div id="userControls" class="hidden items-center gap-2 md:gap-3">
           <div class="flex items-center gap-2 pl-2 border-l border-slate-800">
             <div id="currentUserDisplay" class="hidden sm:block"></div>
+            <button id="manualSyncBtn" type="button" onclick="App.handleManualSync()" class="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800 hover:bg-amber-500/20 text-slate-200 hover:text-amber-300 rounded-xl border border-slate-700 transition text-xs font-semibold" title="อัปเดตข้อมูลล่าสุดจากเซิร์ฟเวอร์ด้วยตนเอง">
+              <span>🔄</span>
+              <span class="hidden lg:inline">อัปเดต</span>
+            </button>
             <button onclick="App.logout()" class="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800 hover:bg-rose-600/80 text-slate-200 hover:text-white rounded-xl border border-slate-700 transition text-xs font-semibold" title="ออกจากระบบ">
               <span>🚪</span>
               <span class="hidden sm:inline">ออกจากระบบ</span>

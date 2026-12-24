@@ -2186,3 +2186,201 @@ test('Azure Free Plan mode: LocalDatabaseService + LocalPhotoStorageService pers
   const photoAfterDel = await fetch(`${baseUrl}${signedPhotoUrl}`);
   assert.equal(photoAfterDel.status, 404);
 });
+
+test('Single-call /api/auth/init, /api/bootstrap, and enriched mutation payloads eliminate automatic polling/refetching', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lototo-bootstrap-test-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const localDb = new LocalDatabaseService(tmpDir);
+  await localDb.ensureSchema();
+  const config = createTestConfig({ storageMode: 'free', dataDir: tmpDir });
+  const localStorage = new LocalPhotoStorageService({
+    dataDir: tmpDir,
+    sasExpiryHours: 24,
+    getSigningSecret: () => config.auth.jwtSecret
+  });
+
+  const { server, baseUrl } = await startTestServer(localDb, localStorage, { storageMode: 'free', dataDir: tmpDir });
+  t.after(() => server.close());
+
+  // 1. Public /api/auth/init returns status, needsSetup=true, and seeded positions in 1 call
+  const authInitBefore = await jsonFetch(`${baseUrl}/api/auth/init`);
+  assert.equal(authInitBefore.status, 200);
+  assert.equal(authInitBefore.data.success, true);
+  assert.equal(authInitBefore.data.needsSetup, true);
+  assert.equal(authInitBefore.data.storageMode, 'free');
+  assert.ok(Array.isArray(authInitBefore.data.positions) && authInitBefore.data.positions.length >= 2);
+
+  // 2. /api/bootstrap rejects unauthenticated callers
+  const bootUnauth = await jsonFetch(`${baseUrl}/api/bootstrap`);
+  assert.equal(bootUnauth.status, 401);
+
+  // 3. Setup ADMIN & register OPERATOR
+  const setupRes = await jsonFetch(`${baseUrl}/api/auth/setup`, {
+    method: 'POST',
+    body: {
+      username: 'boot_admin',
+      password: 'Password123',
+      name: 'ผู้ดูแลระบบ Bootstrap',
+      position: 'หัวหน้างาน',
+      responsible_area: 'PD1 Pack'
+    }
+  });
+  assert.equal(setupRes.status, 201);
+  const adminToken = setupRes.data.token;
+  const adminId = setupRes.data.user.id;
+
+  const regRes = await jsonFetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    body: {
+      username: 'boot_op',
+      password: 'Password123',
+      name: 'พนักงาน Bootstrap',
+      position: 'พนักงานคุมเครื่อง'
+    }
+  });
+  assert.equal(regRes.status, 201);
+  const opToken = regRes.data.token;
+
+  // After setup, /api/auth/init reports needsSetup=false
+  const authInitAfter = await jsonFetch(`${baseUrl}/api/auth/init`);
+  assert.equal(authInitAfter.status, 200);
+  assert.equal(authInitAfter.data.needsSetup, false);
+
+  // 4. ADMIN /api/bootstrap returns full dataset including users & serverStatus
+  const adminBoot = await jsonFetch(`${baseUrl}/api/bootstrap`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(adminBoot.status, 200);
+  assert.equal(adminBoot.data.success, true);
+  assert.equal(adminBoot.data.user.role, 'ADMIN');
+  assert.equal(adminBoot.data.users.length, 2);
+  assert.equal(adminBoot.data.machines.length, 10);
+  assert.equal(adminBoot.data.equipment.length, 27);
+  assert.ok(Array.isArray(adminBoot.data.workAreas) && adminBoot.data.workAreas.length > 0);
+  assert.ok(Array.isArray(adminBoot.data.hierarchy) && adminBoot.data.hierarchy.length === 2);
+  assert.ok(Array.isArray(adminBoot.data.checklistItems) && adminBoot.data.checklistItems.length > 0);
+  assert.ok(adminBoot.data.serverStatus && adminBoot.data.serverStatus.storageStats);
+
+  // 5. OPERATOR /api/bootstrap omits user directory (empty array) while returning operational data
+  const opBoot = await jsonFetch(`${baseUrl}/api/bootstrap`, {
+    headers: { Authorization: `Bearer ${opToken}` }
+  });
+  assert.equal(opBoot.status, 200);
+  assert.equal(opBoot.data.user.role, 'OPERATOR');
+  assert.deepEqual(opBoot.data.users, []);
+  assert.equal(opBoot.data.machines.length, 10);
+
+  // 6. Machine create & update return createdEquipment for newly registered keys
+  const lineIceArea = adminBoot.data.workAreas.find(w => w.sub_group === 'PD1 Pack' && w.name.toUpperCase() === 'LINE ICE');
+  assert.ok(lineIceArea);
+  const createMachineRes = await jsonFetch(`${baseUrl}/api/machines`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      name: 'Test Wrapper Line Ice',
+      work_area_id: lineIceArea.id,
+      position_mappings: [
+        {
+          position_name: 'ช่างซ่อมบำรุง',
+          electric_keys: ['E 991'],
+          pneumatic_keys: ['V 991'],
+          accessories: ['ป้าย']
+        }
+      ]
+    }
+  });
+  assert.equal(createMachineRes.status, 201);
+  assert.ok(Array.isArray(createMachineRes.data.createdEquipment));
+  assert.equal(createMachineRes.data.createdEquipment.length, 2);
+  const machineId = createMachineRes.data.machine.id;
+
+  const updateMachineRes = await jsonFetch(`${baseUrl}/api/machines/${encodeURIComponent(machineId)}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      name: 'Test Wrapper Line Ice',
+      work_area_id: lineIceArea.id,
+      position_mappings: [
+        {
+          position_name: 'ช่างซ่อมบำรุง',
+          electric_keys: ['E 991', 'E 992'],
+          pneumatic_keys: ['V 991'],
+          accessories: ['ป้าย']
+        }
+      ]
+    }
+  });
+  assert.equal(updateMachineRes.status, 200);
+  assert.equal(updateMachineRes.data.createdEquipment.length, 1);
+  assert.equal(updateMachineRes.data.createdEquipment[0].lototo_code, 'E 992');
+
+  // 7. Request create, action (RETURN), and delete return updatedEquipment + storageStats directly
+  const borrowRes = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      machine_id: machineId,
+      machine_position: 'ช่างซ่อมบำรุง',
+      lototo_codes: [
+        { code: 'E 991', label: 'E 991', key_type: 'ELECTRIC', color: 'สีฟ้า' },
+        { code: 'V 991', label: 'V 991', key_type: 'PNEUMATIC', color: 'สีเหลือง' }
+      ],
+      work_description: 'Mutation response verification',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      approval_status: 'APPROVED',
+      approver_id: adminId,
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(borrowRes.status, 201);
+  assert.equal(borrowRes.data.updatedEquipment.length, 2);
+  assert.ok(borrowRes.data.updatedEquipment.every(eq => eq.equipment_status === 'LOCKED'));
+  assert.ok(borrowRes.data.storageStats);
+  const reqId = borrowRes.data.request.id;
+
+  const returnRes = await jsonFetch(`${baseUrl}/api/requests/action`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      request_id: reqId,
+      action: 'RETURN',
+      comment: 'Returned OK',
+      signature_data: 'data:image/png;base64,iVBORw0KGgo=',
+      checklist: adminBoot.data.checklistItems.map(item => ({ id: item.id, label: item.label, checked: true }))
+    }
+  });
+  assert.equal(returnRes.status, 200);
+  assert.equal(returnRes.data.request.approval_status, 'RETURNED');
+  assert.equal(returnRes.data.updatedEquipment.length, 2);
+  assert.ok(returnRes.data.updatedEquipment.every(eq => eq.equipment_status === 'AVAILABLE'));
+  assert.ok(returnRes.data.storageStats);
+
+  // Borrow again then delete to verify DELETE returns restored updatedEquipment
+  const borrow2Res = await jsonFetch(`${baseUrl}/api/requests`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      machine_id: machineId,
+      machine_position: 'ช่างซ่อมบำรุง',
+      lototo_codes: [{ code: 'E 992', label: 'E 992', key_type: 'ELECTRIC', color: 'สีฟ้า' }],
+      work_description: 'Delete response verification',
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo=',
+      approval_status: 'APPROVED',
+      approver_id: adminId,
+      lender_signature: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  });
+  assert.equal(borrow2Res.status, 201);
+  assert.equal(borrow2Res.data.updatedEquipment[0].equipment_status, 'LOCKED');
+
+  const delRes = await jsonFetch(`${baseUrl}/api/requests/${encodeURIComponent(borrow2Res.data.request.id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delRes.status, 200);
+  assert.equal(delRes.data.updatedEquipment.length, 1);
+  assert.equal(delRes.data.updatedEquipment[0].lototo_code, 'E 992');
+  assert.equal(delRes.data.updatedEquipment[0].equipment_status, 'AVAILABLE');
+  assert.ok(delRes.data.storageStats);
+});

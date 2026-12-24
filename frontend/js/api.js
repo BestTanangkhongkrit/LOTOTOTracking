@@ -87,6 +87,14 @@ const ApiClient = {
     return this.request('/status', { auth: false });
   },
 
+  async getAuthInit() {
+    return this.request('/auth/init', { auth: false });
+  },
+
+  async getBootstrapData() {
+    return this.request('/bootstrap');
+  },
+
   async getSetupStatus() {
     return this.request('/auth/setup-status', { auth: false });
   },

@@ -399,6 +399,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   await App.init();
 });
 
+const APP_CACHE_STORAGE_KEY = 'lototo_app_cache_v1';
+
 const App = {
   currentUser: null,
   currentTab: 'dashboard',
@@ -431,27 +433,286 @@ const App = {
   activeAreaMainFilter: 'ALL',
   checklistDrafts: {},
   returnPhotoDrafts: {},
+  requestHistoryCache: {},
+
+  isJwtExpiredLocally(token) {
+    try {
+      const parts = String(token || '').split('.');
+      if (parts.length !== 3) return false;
+      const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const payload = JSON.parse(atob(base64));
+      if (payload && typeof payload.exp === 'number') {
+        return Date.now() >= payload.exp * 1000;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  },
+
+  saveLocalCache() {
+    try {
+      const token = window.ApiClient.getToken();
+      if (!token || !this.currentUser) return;
+      const payload = {
+        version: 1,
+        token,
+        savedAt: new Date().toISOString(),
+        user: this.currentUser,
+        equipment: this.equipment,
+        requests: this.requests,
+        users: this.users,
+        approvers: this.approvers,
+        workAreas: this.workAreas,
+        workAreaHierarchy: this.workAreaHierarchy,
+        positions: this.positions,
+        responsibleAreas: this.responsibleAreas,
+        returnChecklistItems: this.returnChecklistItems,
+        checklistItemsLoaded: this.checklistItemsLoaded,
+        machines: this.machines,
+        serverStatus: this.serverStatus,
+        allowSelfRegister: this.allowSelfRegister
+      };
+      localStorage.setItem(APP_CACHE_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // QuotaExceededError fallback: strip heavy base64 signature PNGs so cache still persists
+      try {
+        const token = window.ApiClient.getToken();
+        if (!token || !this.currentUser) return;
+        const liteRequests = (this.requests || []).map(r => ({
+          ...r,
+          borrower_signature: null,
+          lender_signature: null,
+          return_signature: null
+        }));
+        const litePayload = {
+          version: 1,
+          token,
+          savedAt: new Date().toISOString(),
+          user: this.currentUser,
+          equipment: this.equipment,
+          requests: liteRequests,
+          users: this.users,
+          approvers: this.approvers,
+          workAreas: this.workAreas,
+          workAreaHierarchy: this.workAreaHierarchy,
+          positions: this.positions,
+          responsibleAreas: this.responsibleAreas,
+          returnChecklistItems: this.returnChecklistItems,
+          checklistItemsLoaded: this.checklistItemsLoaded,
+          machines: this.machines,
+          serverStatus: this.serverStatus,
+          allowSelfRegister: this.allowSelfRegister
+        };
+        localStorage.setItem(APP_CACHE_STORAGE_KEY, JSON.stringify(litePayload));
+      } catch {
+        // Ignore storage quota / private mode restrictions
+      }
+    }
+  },
+
+  loadLocalCache(expectedToken) {
+    try {
+      const raw = localStorage.getItem(APP_CACHE_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || parsed.version !== 1 || !parsed.user || !parsed.user.id) return null;
+      if (expectedToken && parsed.token !== expectedToken) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  },
+
+  clearLocalCache() {
+    try {
+      localStorage.removeItem(APP_CACHE_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  },
+
+  applyBootstrapData(data, { persist = true } = {}) {
+    if (!data) return;
+    if (data.user) {
+      this.currentUser = data.user;
+    }
+    if (data.serverStatus) {
+      this.serverStatus = data.serverStatus;
+      if (typeof data.serverStatus.allowSelfRegister === 'boolean') {
+        this.allowSelfRegister = data.serverStatus.allowSelfRegister;
+      }
+    } else if (typeof data.allowSelfRegister === 'boolean') {
+      this.allowSelfRegister = data.allowSelfRegister;
+    }
+    this.equipment = Array.isArray(data.equipment) ? data.equipment : [];
+    this.requests = Array.isArray(data.requests) ? data.requests : [];
+    this.approvers = Array.isArray(data.approvers) ? data.approvers : [];
+    this.workAreas = Array.isArray(data.workAreas)
+      ? data.workAreas.slice().sort(compareWorkAreaSubAreas)
+      : [];
+    const hierarchySource = Array.isArray(data.hierarchy) && data.hierarchy.length > 0
+      ? data.hierarchy
+      : (Array.isArray(data.workAreaHierarchy) && data.workAreaHierarchy.length > 0 ? data.workAreaHierarchy : null);
+    this.workAreaHierarchy = hierarchySource
+      ? hierarchySource.map(main => ({
+          ...main,
+          groups: (main.groups || []).map(group => ({
+            ...group,
+            sub_areas: (group.sub_areas || []).slice().sort(compareWorkAreaSubAreas)
+          }))
+        }))
+      : this.buildLocalWorkAreaHierarchy(this.workAreas);
+    this.positions = Array.isArray(data.positions) ? data.positions : [];
+    this.responsibleAreas = Array.isArray(data.responsibleAreas) ? data.responsibleAreas : [];
+    this.returnChecklistItems = Array.isArray(data.checklistItems)
+      ? data.checklistItems
+      : (Array.isArray(data.returnChecklistItems) ? data.returnChecklistItems : []);
+    this.checklistItemsLoaded = true;
+    this.machines = Array.isArray(data.machines) ? data.machines : [];
+    this.users = this.isAdmin() && Array.isArray(data.users) ? data.users : [];
+    this.requestHistoryCache = {};
+    if (persist) {
+      this.saveLocalCache();
+    }
+  },
+
+  async loadBootstrapData() {
+    const res = await window.ApiClient.getBootstrapData();
+    if (!res || !res.success) {
+      return res || { success: false, message: 'ไม่สามารถโหลดข้อมูลเริ่มต้นของระบบได้' };
+    }
+    this.applyBootstrapData(res, { persist: true });
+    return res;
+  },
+
+  async handleManualSync() {
+    if (!this.currentUser) return;
+    const btn = document.getElementById('manualSyncBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.add('opacity-60');
+    }
+    try {
+      const res = await this.loadBootstrapData();
+      if (!res.success) {
+        this.showToast(res.message || 'ไม่สามารถอัปเดตข้อมูลจากเซิร์ฟเวอร์ได้', 'info');
+        return;
+      }
+      this.renderHeader();
+      this.navigateTo(this.currentTab || 'dashboard');
+      this.showToast('อัปเดตข้อมูลล่าสุดจากเซิร์ฟเวอร์เรียบร้อยแล้ว', 'success');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.classList.remove('opacity-60');
+      }
+    }
+  },
+
+  mergeEquipmentUpdates(items = []) {
+    if (!Array.isArray(items) || items.length === 0) return;
+    const next = Array.isArray(this.equipment) ? this.equipment.slice() : [];
+    items.forEach(item => {
+      if (!item || !item.lototo_code) return;
+      const idx = next.findIndex(e => e.lototo_code === item.lototo_code || (item.id && e.id === item.id));
+      if (idx >= 0) {
+        next[idx] = { ...next[idx], ...item };
+      } else {
+        next.push(item);
+      }
+    });
+    next.sort((a, b) => String(a.lototo_code || '').localeCompare(String(b.lototo_code || ''), 'en', { numeric: true }));
+    this.equipment = next;
+  },
+
+  applyMutationStorageStats(storageStats) {
+    if (!storageStats) return;
+    this.serverStatus = {
+      ...(this.serverStatus || {}),
+      storageStats
+    };
+  },
+
+  syncApproversFromUsers() {
+    if (!this.isAdmin() || !Array.isArray(this.users)) return;
+    this.approvers = this.users
+      .filter(u => u && u.role === 'ADMIN' && u.status === 'ACTIVE')
+      .map(u => ({
+        id: u.id,
+        name: u.name,
+        position: u.position,
+        responsible_area: u.responsible_area,
+        role: u.role
+      }))
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'th'));
+  },
+
+  upsertWorkAreaLocal(workArea) {
+    if (!workArea || !workArea.id) return;
+    const next = (this.workAreas || []).filter(w => w.id !== workArea.id);
+    next.push(workArea);
+    next.sort(compareWorkAreaSubAreas);
+    this.workAreas = next;
+    this.workAreaHierarchy = this.buildLocalWorkAreaHierarchy(this.workAreas);
+    this.saveLocalCache();
+  },
+
+  removeWorkAreaLocal(areaId) {
+    this.workAreas = (this.workAreas || []).filter(w => w.id !== areaId);
+    this.workAreaHierarchy = this.buildLocalWorkAreaHierarchy(this.workAreas);
+    this.saveLocalCache();
+  },
+
+  upsertRequestLocal(reqObj) {
+    if (!reqObj || !reqObj.id) return;
+    const idx = (this.requests || []).findIndex(r => r.id === reqObj.id);
+    if (idx >= 0) {
+      this.requests = this.requests.map((r, i) => (i === idx ? reqObj : r));
+    } else {
+      this.requests = [reqObj, ...(this.requests || [])];
+    }
+  },
+
+  upsertMachineLocal(machineObj) {
+    if (!machineObj || !machineObj.id) return;
+    const idx = (this.machines || []).findIndex(m => m.id === machineObj.id);
+    if (idx >= 0) {
+      this.machines = this.machines.map((m, i) => (i === idx ? machineObj : m));
+    } else {
+      this.machines = [...(this.machines || []), machineObj];
+    }
+  },
 
   async init() {
     window.ApiClient.onUnauthorized = (msg) => this.handleUnauthorized(msg);
     this.setupEventListeners();
 
-    this.serverStatus = await window.ApiClient.getStatus();
-    if (this.serverStatus && typeof this.serverStatus.allowSelfRegister === 'boolean') {
-      this.allowSelfRegister = this.serverStatus.allowSelfRegister;
-    }
-
     const token = window.ApiClient.getToken();
-    if (token && this.serverStatus.databaseConnected && this.serverStatus.authConfigured) {
-      const meRes = await window.ApiClient.getCurrentUser();
-      if (meRes.success && meRes.user) {
-        this.currentUser = meRes.user;
-        await this.refreshData();
-        this.renderHeader();
-        this.navigateTo('dashboard');
-        return;
+    if (token) {
+      if (this.isJwtExpiredLocally(token)) {
+        window.ApiClient.logout();
+        this.clearLocalCache();
+      } else {
+        // Hydrate directly from localStorage cache (0 automatic server requests on reload)
+        const cached = this.loadLocalCache(token);
+        if (cached) {
+          this.applyBootstrapData(cached, { persist: false });
+          this.renderHeader();
+          this.navigateTo('dashboard');
+          return;
+        }
+
+        // First-time load with valid token but no local cache yet: single bootstrap call
+        const bootRes = await this.loadBootstrapData();
+        if (bootRes.success && this.currentUser) {
+          this.renderHeader();
+          this.navigateTo('dashboard');
+          return;
+        }
+        window.ApiClient.logout();
+        this.clearLocalCache();
       }
-      window.ApiClient.logout();
     }
 
     this.currentUser = null;
@@ -459,23 +720,26 @@ const App = {
     await this.showUnauthenticatedEntry();
   },
 
-  async showUnauthenticatedEntry() {
+  async showUnauthenticatedEntry({ skipFetch = false } = {}) {
     const container = document.getElementById('mainContent');
     if (!container) return;
 
-    if (this.serverStatus && this.serverStatus.databaseConnected && this.serverStatus.authConfigured) {
-      const [setupRes, positionsList] = await Promise.all([
-        window.ApiClient.getSetupStatus(),
-        window.ApiClient.getPositions()
-      ]);
-      this.positions = Array.isArray(positionsList) ? positionsList : [];
-      if (setupRes.success && typeof setupRes.allowSelfRegister === 'boolean') {
-        this.allowSelfRegister = setupRes.allowSelfRegister;
-      }
-      if (setupRes.success && setupRes.needsSetup) {
-        this.renderInitialSetupPage(container);
-        return;
-      }
+    if (skipFetch && this.serverStatus && this.serverStatus.databaseConnected && this.serverStatus.authConfigured) {
+      this.renderAuthPage(container);
+      return;
+    }
+
+    const initData = await window.ApiClient.getAuthInit();
+    this.serverStatus = initData;
+    if (initData && typeof initData.allowSelfRegister === 'boolean') {
+      this.allowSelfRegister = initData.allowSelfRegister;
+    }
+    if (Array.isArray(initData.positions)) {
+      this.positions = initData.positions;
+    }
+    if (initData && initData.databaseConnected && initData.authConfigured && initData.needsSetup) {
+      this.renderInitialSetupPage(container);
+      return;
     }
 
     this.renderAuthPage(container);
@@ -483,6 +747,7 @@ const App = {
 
   handleUnauthorized(msg) {
     if (!this.currentUser) return;
+    this.clearLocalCache();
     this.currentUser = null;
     this.equipment = [];
     this.requests = [];
@@ -496,13 +761,15 @@ const App = {
     this.machines = [];
     this.checklistDrafts = {};
     this.returnPhotoDrafts = {};
+    this.requestHistoryCache = {};
     this.renderHeader();
     if (msg) this.showToast(msg, 'info');
-    this.showUnauthenticatedEntry();
+    this.showUnauthenticatedEntry({ skipFetch: true });
   },
 
   logout() {
     window.ApiClient.logout();
+    this.clearLocalCache();
     this.currentUser = null;
     this.equipment = [];
     this.requests = [];
@@ -516,9 +783,10 @@ const App = {
     this.machines = [];
     this.checklistDrafts = {};
     this.returnPhotoDrafts = {};
+    this.requestHistoryCache = {};
     this.renderHeader();
     this.showToast('ออกจากระบบเรียบร้อยแล้ว', 'info');
-    this.showUnauthenticatedEntry();
+    this.showUnauthenticatedEntry({ skipFetch: true });
   },
 
   isAdmin(user = this.currentUser) {
@@ -566,48 +834,6 @@ const App = {
         ${options.map(opt => `<option value="${escapeHtml(opt)}"></option>`).join('')}
       </datalist>
     `;
-  },
-
-  async refreshData() {
-    const tasks = [
-      window.ApiClient.getEquipment(),
-      window.ApiClient.getRequests(),
-      window.ApiClient.getApprovers(),
-      window.ApiClient.getWorkAreas(),
-      window.ApiClient.getPositions(),
-      window.ApiClient.getResponsibleAreas(),
-      window.ApiClient.getChecklistItems(),
-      window.ApiClient.getMachines()
-    ];
-    if (this.isAdmin()) {
-      tasks.push(window.ApiClient.getUsers());
-      tasks.push(window.ApiClient.getStatus());
-    }
-
-    const results = await Promise.all(tasks);
-    this.equipment = results[0] || [];
-    this.requests = results[1] || [];
-    this.approvers = results[2] || [];
-    const areaData = results[3] || { hierarchy: [], workAreas: [] };
-    this.workAreas = (areaData.workAreas || []).slice().sort(compareWorkAreaSubAreas);
-    this.workAreaHierarchy = Array.isArray(areaData.hierarchy) && areaData.hierarchy.length > 0
-      ? areaData.hierarchy.map(main => ({
-          ...main,
-          groups: (main.groups || []).map(group => ({
-            ...group,
-            sub_areas: (group.sub_areas || []).slice().sort(compareWorkAreaSubAreas)
-          }))
-        }))
-      : this.buildLocalWorkAreaHierarchy(this.workAreas);
-    this.positions = Array.isArray(results[4]) ? results[4] : [];
-    this.responsibleAreas = Array.isArray(results[5]) ? results[5] : [];
-    this.returnChecklistItems = Array.isArray(results[6]) ? results[6] : [];
-    this.checklistItemsLoaded = true;
-    this.machines = Array.isArray(results[7]) ? results[7] : [];
-    this.users = this.isAdmin() ? (results[8] || []) : [];
-    if (this.isAdmin() && results[9]) {
-      this.serverStatus = results[9];
-    }
   },
 
   findWorkAreaForMachine(machine) {
@@ -824,7 +1050,9 @@ const App = {
 
     this.editingPositionId = null;
     this.showToast(res.message || 'แก้ไขตำแหน่งสำเร็จ', 'success');
-    this.positions = await window.ApiClient.getPositions();
+    const updatedPos = res.position || { id: positionId, name: newName };
+    this.positions = this.positions.map(p => (p.id === positionId ? { ...p, ...updatedPos } : p));
+    this.saveLocalCache();
 
     const updatedName = res.position ? res.position.name : newName;
     ['reqPosition', 'newUserPosition', 'editUserPosition', 'regPosition'].forEach(selId => {
@@ -938,7 +1166,11 @@ const App = {
 
       if (input) input.value = '';
       this.showToast(res.message || 'เพิ่มตำแหน่งสำเร็จ', 'success');
-      this.positions = await window.ApiClient.getPositions();
+      const createdPos = res.position || { id: `POS-${Date.now()}`, name };
+      if (!this.positions.some(p => p.id === createdPos.id)) {
+        this.positions = [...this.positions, createdPos];
+      }
+      this.saveLocalCache();
 
       this.syncAllPositionSelects(res.position ? res.position.name : name, targetSelectId || null);
 
@@ -1033,7 +1265,8 @@ const App = {
 
       document.getElementById('deletePositionModal')?.remove();
       this.showToast(res.message || 'ลบตำแหน่งเรียบร้อยแล้ว', 'success');
-      this.positions = await window.ApiClient.getPositions();
+      this.positions = this.positions.filter(p => p.id !== positionId);
+      this.saveLocalCache();
 
       this.syncAllPositionSelects(null, null);
 
@@ -1280,7 +1513,11 @@ const App = {
 
       if (nameInput) nameInput.value = '';
       this.showToast(res.message || 'เพิ่มพื้นที่รับผิดชอบสำเร็จ', 'success');
-      this.responsibleAreas = await window.ApiClient.getResponsibleAreas();
+      const createdArea = res.responsibleArea || { id: `RA-${Date.now()}`, name, main_area, sub_group };
+      if (!this.responsibleAreas.some(a => a.id === createdArea.id)) {
+        this.responsibleAreas = [...this.responsibleAreas, createdArea];
+      }
+      this.saveLocalCache();
 
       this.syncAllResponsibleAreaSelects(res.responsibleArea ? res.responsibleArea.name : name);
 
@@ -1360,7 +1597,8 @@ const App = {
 
       document.getElementById('deleteRespAreaModal')?.remove();
       this.showToast(res.message || 'ลบพื้นที่รับผิดชอบเรียบร้อยแล้ว', 'success');
-      this.responsibleAreas = await window.ApiClient.getResponsibleAreas();
+      this.responsibleAreas = this.responsibleAreas.filter(a => a.id !== areaId);
+      this.saveLocalCache();
 
       this.syncAllResponsibleAreaSelects(null);
 
@@ -1827,7 +2065,9 @@ const App = {
 
       if (res.success) {
         this.showToast(res.message || 'เพิ่มพื้นที่ย่อยสำเร็จ', 'success');
-        await this.refreshData();
+        if (res.workArea) {
+          this.upsertWorkAreaLocal(res.workArea);
+        }
         if (this.currentTab === 'areas') {
           this.renderWorkAreasPage(document.getElementById('mainContent'));
           setTimeout(() => {
@@ -1904,7 +2144,7 @@ const App = {
       if (res.success) {
         document.getElementById('deleteWorkAreaModal')?.remove();
         this.showToast(res.message || 'ลบพื้นที่ย่อยเรียบร้อยแล้ว', 'success');
-        await this.refreshData();
+        this.removeWorkAreaLocal(areaId);
         if (this.currentTab === 'areas') {
           this.renderWorkAreasPage(document.getElementById('mainContent'));
         }
@@ -3419,7 +3659,9 @@ const App = {
 
       if (nameInput) nameInput.value = '';
       this.showToast(res.message || 'เพิ่มพื้นที่ย่อยสำเร็จ', 'success');
-      await this.refreshData();
+      if (res.workArea) {
+        this.upsertWorkAreaLocal(res.workArea);
+      }
 
       const listEl = document.getElementById('quickWorkAreaListContainer');
       if (listEl) listEl.innerHTML = this.renderQuickWorkAreaModalList(subGroup);
@@ -3457,7 +3699,7 @@ const App = {
       return;
     }
     this.showToast(res.message || 'ลบพื้นที่ย่อยเรียบร้อยแล้ว', 'success');
-    await this.refreshData();
+    this.removeWorkAreaLocal(areaId);
 
     const listEl = document.getElementById('quickWorkAreaListContainer');
     if (listEl) listEl.innerHTML = this.renderQuickWorkAreaModalList(groupCode);
@@ -3790,7 +4032,14 @@ const App = {
       if (res.success) {
         this.clearSelectedPhoto();
         this.showToast(res.message || 'บันทึกข้อมูลการยืม LOTOTO ลงระบบเรียบร้อยแล้ว!', 'success');
-        await this.refreshData();
+        if (res.request) {
+          this.upsertRequestLocal(res.request);
+        }
+        if (Array.isArray(res.updatedEquipment)) {
+          this.mergeEquipmentUpdates(res.updatedEquipment);
+        }
+        this.applyMutationStorageStats(res.storageStats);
+        this.saveLocalCache();
         this.navigateTo('approvals');
       } else {
         this.showToast(res.message || 'เกิดข้อผิดพลาดในการบันทึกข้อมูล', 'info');
@@ -4003,8 +4252,12 @@ const App = {
 
       if (input) input.value = '';
       this.showToast(res.message || 'เพิ่มรายการเช็คลิสต์สำเร็จ', 'success');
-      this.returnChecklistItems = await window.ApiClient.getChecklistItems();
+      const createdItem = res.item || { id: `CHK-${Date.now()}`, phase: 'RETURN', label };
+      if (!this.returnChecklistItems.some(i => i.id === createdItem.id)) {
+        this.returnChecklistItems = [...this.returnChecklistItems, createdItem];
+      }
       this.checklistItemsLoaded = true;
+      this.saveLocalCache();
 
       const listEl = document.getElementById('manageChecklistModalList');
       if (listEl) listEl.innerHTML = this.renderManageChecklistModalList();
@@ -4041,8 +4294,10 @@ const App = {
 
     this.editingChecklistItemId = null;
     this.showToast(res.message || 'แก้ไขรายการเช็คลิสต์เรียบร้อยแล้ว', 'success');
-    this.returnChecklistItems = await window.ApiClient.getChecklistItems();
+    const updatedItem = res.item || { id: itemId, label };
+    this.returnChecklistItems = this.returnChecklistItems.map(i => (i.id === itemId ? { ...i, ...updatedItem } : i));
     this.checklistItemsLoaded = true;
+    this.saveLocalCache();
 
     const listEl = document.getElementById('manageChecklistModalList');
     if (listEl) listEl.innerHTML = this.renderManageChecklistModalList();
@@ -4109,8 +4364,9 @@ const App = {
 
       document.getElementById('deleteChecklistItemModal')?.remove();
       this.showToast(res.message || 'ลบรายการเช็คลิสต์เรียบร้อยแล้ว', 'success');
-      this.returnChecklistItems = await window.ApiClient.getChecklistItems();
+      this.returnChecklistItems = this.returnChecklistItems.filter(i => i.id !== itemId);
       this.checklistItemsLoaded = true;
+      this.saveLocalCache();
 
       const listEl = document.getElementById('manageChecklistModalList');
       if (listEl) listEl.innerHTML = this.renderManageChecklistModalList();
@@ -4197,7 +4453,13 @@ const App = {
       delete this.returnPhotoDrafts[requestId];
 
       this.showToast(res.message || 'ลบรายการและประวัติเรียบร้อยแล้ว', 'success');
-      await this.refreshData();
+      this.requests = this.requests.filter(r => r.id !== requestId);
+      delete this.requestHistoryCache[requestId];
+      if (Array.isArray(res.updatedEquipment)) {
+        this.mergeEquipmentUpdates(res.updatedEquipment);
+      }
+      this.applyMutationStorageStats(res.storageStats);
+      this.saveLocalCache();
 
       const mainEl = document.getElementById('mainContent');
       if (mainEl) {
@@ -5443,7 +5705,7 @@ const App = {
 
     if (res.success) {
       this.currentUser = res.user;
-      await this.refreshData();
+      await this.loadBootstrapData();
       this.renderHeader();
       this.showToast('ตั้งค่าผู้ดูแลระบบเริ่มต้นสำเร็จ!', 'success');
       this.navigateTo('dashboard');
@@ -5464,7 +5726,7 @@ const App = {
       const res = await window.ApiClient.login(u, p);
       if (res.success) {
         this.currentUser = res.user;
-        await this.refreshData();
+        await this.loadBootstrapData();
         this.renderHeader();
         this.showToast(`ยินดีต้อนรับ ${res.user.name}`, 'success');
         this.navigateTo('dashboard');
@@ -5504,7 +5766,7 @@ const App = {
 
       if (res.success) {
         this.currentUser = res.user;
-        await this.refreshData();
+        await this.loadBootstrapData();
         this.renderHeader();
         this.showToast('ลงทะเบียนและเข้าสู่ระบบสำเร็จ!', 'success');
         this.navigateTo('dashboard');
@@ -5802,7 +6064,15 @@ const App = {
           delete this.returnPhotoDrafts[requestId];
         }
         this.showToast(res.message, 'success');
-        await this.refreshData();
+        if (res.request) {
+          this.upsertRequestLocal(res.request);
+        }
+        delete this.requestHistoryCache[requestId];
+        if (Array.isArray(res.updatedEquipment)) {
+          this.mergeEquipmentUpdates(res.updatedEquipment);
+        }
+        this.applyMutationStorageStats(res.storageStats);
+        this.saveLocalCache();
         this.renderApprovalsPage(document.getElementById('mainContent'));
       } else {
         this.showToast(res.message || 'ดำเนินการไม่สำเร็จ', 'info');
@@ -6038,7 +6308,13 @@ const App = {
 
     document.body.appendChild(modal);
 
-    const history = await window.ApiClient.getRequestHistory(req.id);
+    let history = this.requestHistoryCache[req.id];
+    if (!Array.isArray(history)) {
+      history = await window.ApiClient.getRequestHistory(req.id);
+      if (Array.isArray(history)) {
+        this.requestHistoryCache[req.id] = history;
+      }
+    }
     const historyEl = document.getElementById('reqHistoryContainer');
     if (historyEl) {
       if (!history || history.length === 0) {
@@ -6156,7 +6432,11 @@ const App = {
     if (res.success) {
       document.getElementById('userModal')?.remove();
       this.showToast('เพิ่มผู้ใช้งานสำเร็จ', 'success');
-      await this.refreshData();
+      if (res.user) {
+        this.users = [res.user, ...this.users.filter(u => u.id !== res.user.id)];
+        this.syncApproversFromUsers();
+        this.saveLocalCache();
+      }
       this.renderManageAccount(document.getElementById('mainContent'));
     } else {
       this.showToast(res.message || 'ไม่สามารถเพิ่มผู้ใช้ได้', 'info');
@@ -6271,10 +6551,14 @@ const App = {
     if (res.success) {
       document.getElementById('editUserModal')?.remove();
       this.showToast('อัปเดตข้อมูลผู้ใช้งานเรียบร้อย', 'success');
-      await this.refreshData();
-      if (this.currentUser.id === userId && res.user) {
-        this.currentUser = res.user;
-        this.renderHeader();
+      if (res.user) {
+        this.users = this.users.map(u => (u.id === userId ? res.user : u));
+        this.syncApproversFromUsers();
+        if (this.currentUser && this.currentUser.id === userId) {
+          this.currentUser = res.user;
+          this.renderHeader();
+        }
+        this.saveLocalCache();
       }
       this.renderManageAccount(document.getElementById('mainContent'));
     } else {
@@ -6349,7 +6633,9 @@ const App = {
       if (res.success) {
         document.getElementById('deleteUserModal')?.remove();
         this.showToast(res.message || 'ลบบัญชีผู้ใช้งานเรียบร้อยแล้ว', 'success');
-        await this.refreshData();
+        this.users = this.users.filter(u => u.id !== userId);
+        this.syncApproversFromUsers();
+        this.saveLocalCache();
         this.renderManageAccount(document.getElementById('mainContent'));
       } else {
         this.showToast(res.message || 'ไม่สามารถลบบัญชีผู้ใช้ได้', 'info');
@@ -6445,7 +6731,10 @@ const App = {
 
     document.getElementById('eqModal')?.remove();
     this.showToast('เพิ่มอุปกรณ์ LOTOTO เรียบร้อย', 'success');
-    await this.refreshData();
+    if (res.equipment) {
+      this.mergeEquipmentUpdates([res.equipment]);
+      this.saveLocalCache();
+    }
 
     if (this.currentTab === 'request' && res.equipment) {
       const select = document.getElementById('reqLototoCode');
@@ -6818,7 +7107,13 @@ const App = {
 
       this.showToast(res.message || 'บันทึกข้อมูลเครื่องจักรสำเร็จ', 'success');
       this.cancelEditMachine();
-      await this.refreshData();
+      if (res.machine) {
+        this.upsertMachineLocal(res.machine);
+      }
+      if (Array.isArray(res.createdEquipment) && res.createdEquipment.length > 0) {
+        this.mergeEquipmentUpdates(res.createdEquipment);
+      }
+      this.saveLocalCache();
 
       const listEl = document.getElementById('manageMachinesListContainer');
       if (listEl) listEl.innerHTML = this.renderManageMachinesModalList();
@@ -6896,7 +7191,8 @@ const App = {
       document.getElementById('deleteMachineModal')?.remove();
       if (this.editingMachineId === machineId) this.cancelEditMachine();
       this.showToast(res.message || 'ลบเครื่องจักรเรียบร้อยแล้ว', 'success');
-      await this.refreshData();
+      this.machines = this.machines.filter(m => m.id !== machineId);
+      this.saveLocalCache();
 
       const listEl = document.getElementById('manageMachinesListContainer');
       if (listEl) listEl.innerHTML = this.renderManageMachinesModalList();

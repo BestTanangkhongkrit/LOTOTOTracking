@@ -348,13 +348,14 @@ async function ensureEquipmentForMachineMappings(db, mappings, workAreaGroup, wo
   }
 
   const seenCodes = new Set();
+  const createdEquipment = [];
   for (const item of entries) {
     if (seenCodes.has(item.code)) continue;
     seenCodes.add(item.code);
     const existing = await db.findEquipmentByCode(item.code);
     if (existing) continue;
     try {
-      await db.createEquipment({
+      const created = await db.createEquipment({
         id: `EQ-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
         lototo_code: item.code,
         name: `${item.category} ${item.code} (${item.color})`,
@@ -365,12 +366,14 @@ async function ensureEquipmentForMachineMappings(db, mappings, workAreaGroup, wo
         image_azure_url: null,
         notes: machineName ? `${workAreaSub || ''} - ${machineName}`.trim().slice(0, 255) : null
       });
+      if (created) createdEquipment.push(created);
     } catch (err) {
       if (!(err && (err.number === 2601 || err.number === 2627))) {
         throw err;
       }
     }
   }
+  return createdEquipment;
 }
 
 function isValidIsoDate(val) {
@@ -454,6 +457,45 @@ function createApp({ config, db, storage }) {
     return next();
   }
 
+  function buildStorageStats(storageMode) {
+    if (storageMode !== 'free') return null;
+    const dbSizeBytes = typeof db.getDbFileSizeBytes === 'function' ? db.getDbFileSizeBytes() : 0;
+    const uploadInfo = typeof storage.getUploadStats === 'function'
+      ? storage.getUploadStats()
+      : { uploadCount: 0, uploadsBytes: 0 };
+    return {
+      dbSizeBytes,
+      uploadsBytes: uploadInfo.uploadsBytes,
+      uploadCount: uploadInfo.uploadCount,
+      totalBytes: dbSizeBytes + uploadInfo.uploadsBytes,
+      quotaMb: 1024
+    };
+  }
+
+  async function resolveEquipmentListByCodes(codes = []) {
+    const result = [];
+    const seen = new Set();
+    for (const raw of codes) {
+      const code = String(raw || '').trim();
+      if (!code || seen.has(code.toUpperCase())) continue;
+      seen.add(code.toUpperCase());
+      const eq = await db.findEquipmentByCode(code);
+      if (eq) result.push(eq);
+    }
+    return result;
+  }
+
+  function extractRequestCodes(reqObj) {
+    if (!reqObj) return [];
+    if (Array.isArray(reqObj.lototo_codes) && reqObj.lototo_codes.length > 0) {
+      return reqObj.lototo_codes.map(item => (item && typeof item === 'object' ? item.code : item)).filter(Boolean);
+    }
+    return String(reqObj.lototo_code || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+  }
+
   // 1. Health & Readiness Status
   app.get(
     '/api/status',
@@ -462,21 +504,7 @@ function createApp({ config, db, storage }) {
       const missingConfig = config.getMissingConfigKeys();
       const storageMode = config.storageMode || (db.mode === 'free' ? 'free' : 'azure');
       const allReady = dbConnected && config.isAuthConfigured && storage.isConfigured;
-
-      let storageStats = null;
-      if (storageMode === 'free') {
-        const dbSizeBytes = typeof db.getDbFileSizeBytes === 'function' ? db.getDbFileSizeBytes() : 0;
-        const uploadInfo = typeof storage.getUploadStats === 'function'
-          ? storage.getUploadStats()
-          : { uploadCount: 0, uploadsBytes: 0 };
-        storageStats = {
-          dbSizeBytes,
-          uploadsBytes: uploadInfo.uploadsBytes,
-          uploadCount: uploadInfo.uploadCount,
-          totalBytes: dbSizeBytes + uploadInfo.uploadsBytes,
-          quotaMb: 1024
-        };
-      }
+      const storageStats = buildStorageStats(storageMode);
 
       res.status(dbConnected && config.isAuthConfigured ? 200 : 503).json({
         status: allReady ? 'ONLINE' : 'MISCONFIGURED',
@@ -491,6 +519,108 @@ function createApp({ config, db, storage }) {
         authConfigured: config.isAuthConfigured,
         allowSelfRegister: config.auth.allowSelfRegister,
         missingConfig
+      });
+    })
+  );
+
+  // 1.2 Single-Call Public Auth Init (replaces 3 separate login-screen GET requests)
+  app.get(
+    '/api/auth/init',
+    asyncHandler(async (req, res) => {
+      const dbConnected = await db.checkHealth();
+      const missingConfig = config.getMissingConfigKeys();
+      const storageMode = config.storageMode || (db.mode === 'free' ? 'free' : 'azure');
+      const allReady = dbConnected && config.isAuthConfigured && storage.isConfigured;
+
+      let needsSetup = false;
+      let positions = [];
+      if (dbConnected && config.isAuthConfigured) {
+        const [totalUsers, posList] = await Promise.all([
+          db.getUserCount(),
+          db.listPositions()
+        ]);
+        needsSetup = totalUsers === 0;
+        positions = posList.map(p => ({ id: p.id, name: p.name, created_at: p.created_at }));
+      }
+
+      res.status(dbConnected && config.isAuthConfigured ? 200 : 503).json({
+        success: dbConnected && config.isAuthConfigured,
+        status: allReady ? 'ONLINE' : 'MISCONFIGURED',
+        storageMode,
+        databaseConnected: dbConnected,
+        azureStorageConnected: storage.isConfigured,
+        authConfigured: config.isAuthConfigured,
+        allowSelfRegister: config.auth.allowSelfRegister,
+        missingConfig,
+        needsSetup,
+        positions
+      });
+    })
+  );
+
+  // 1.3 Single-Call Authenticated Bootstrap (replaces 10 separate GET requests on initial login / manual sync)
+  app.get(
+    '/api/bootstrap',
+    ensureAuthAndDbReady,
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const isAdmin = req.user.role === 'ADMIN';
+      const storageMode = config.storageMode || (db.mode === 'free' ? 'free' : 'azure');
+
+      const tasks = [
+        db.listEquipment(),
+        db.listRequests(),
+        db.listApprovers(),
+        db.listWorkAreas(),
+        db.listPositions(),
+        db.listResponsibleAreas(),
+        db.listChecklistItems(),
+        db.listMachines()
+      ];
+      if (isAdmin) {
+        tasks.push(db.listUsers());
+      }
+
+      const results = await Promise.all(tasks);
+      const workAreas = sortWorkAreas(results[3] || []);
+      const positions = (results[4] || []).map(p => ({ id: p.id, name: p.name, created_at: p.created_at }));
+      const responsibleAreas = (results[5] || []).map(a => ({
+        id: a.id,
+        name: a.name,
+        main_area: a.main_area,
+        sub_group: a.sub_group,
+        created_at: a.created_at
+      }));
+      const checklistItems = (results[6] || []).map(item => ({
+        id: item.id,
+        label: item.label,
+        sort_order: item.sort_order,
+        created_at: item.created_at
+      }));
+
+      res.json({
+        success: true,
+        user: req.user,
+        equipment: results[0] || [],
+        requests: (results[1] || []).map(enrichRequestPhoto),
+        approvers: results[2] || [],
+        workAreas,
+        hierarchy: buildWorkAreaHierarchy(workAreas),
+        positions,
+        responsibleAreas,
+        checklistItems,
+        machines: results[7] || [],
+        users: isAdmin ? (results[8] || []) : [],
+        serverStatus: {
+          status: 'ONLINE',
+          storageMode,
+          storageStats: buildStorageStats(storageMode),
+          databaseConnected: true,
+          azureStorageConnected: storage.isConfigured,
+          authConfigured: config.isAuthConfigured,
+          allowSelfRegister: config.auth.allowSelfRegister,
+          missingConfig: config.getMissingConfigKeys()
+        }
       });
     })
   );
@@ -1574,7 +1704,7 @@ function createApp({ config, db, storage }) {
           mapRes.mappings
         );
 
-        await ensureEquipmentForMachineMappings(
+        const createdEquipment = await ensureEquipmentForMachineMappings(
           db,
           mapRes.mappings,
           areaRes.work_area_group,
@@ -1585,6 +1715,7 @@ function createApp({ config, db, storage }) {
         return res.status(201).json({
           success: true,
           machine: created,
+          createdEquipment,
           message: `เพิ่มเครื่องจักร "${created.name}" และรหัสกุญแจที่เชื่อมโยงสำเร็จ`
         });
       } catch (err) {
@@ -1654,7 +1785,7 @@ function createApp({ config, db, storage }) {
           mapRes.mappings
         );
 
-        await ensureEquipmentForMachineMappings(
+        const createdEquipment = await ensureEquipmentForMachineMappings(
           db,
           mapRes.mappings,
           areaRes.work_area_group,
@@ -1665,6 +1796,7 @@ function createApp({ config, db, storage }) {
         return res.json({
           success: true,
           machine: updated,
+          createdEquipment,
           message: `แก้ไขข้อมูลเครื่องจักร "${updated.name}" เรียบร้อยแล้ว`
         });
       } catch (err) {
@@ -2070,9 +2202,14 @@ function createApp({ config, db, storage }) {
         historyEntries
       );
 
+      const updatedEquipment = await resolveEquipmentListByCodes(lototoCodeList);
+      const storageMode = config.storageMode || (db.mode === 'free' ? 'free' : 'azure');
+
       res.status(201).json({
         success: true,
         request: enrichRequestPhoto(createdReq),
+        updatedEquipment,
+        storageStats: buildStorageStats(storageMode),
         calculation: { duration: durationResult, risk: riskResult },
         message: isPreApproved
           ? 'บันทึกข้อมูลการยืม LOTOTO และลายมือชื่อทั้ง 2 ฝ่ายลงระบบเรียบร้อยแล้ว'
@@ -2226,9 +2363,14 @@ function createApp({ config, db, storage }) {
           : 'ตรวจรับคืนกุญแจและปลดล็อกเรียบร้อยแล้ว'
       };
 
+      const updatedEquipment = await resolveEquipmentListByCodes(extractRequestCodes(updated));
+      const storageMode = config.storageMode || (db.mode === 'free' ? 'free' : 'azure');
+
       res.json({
         success: true,
         request: enrichRequestPhoto(updated),
+        updatedEquipment,
+        storageStats: buildStorageStats(storageMode),
         duration: returnDurationCalc || undefined,
         message: msgMap[action]
       });
@@ -2267,9 +2409,14 @@ function createApp({ config, db, storage }) {
         }
       }
 
+      const updatedEquipment = await resolveEquipmentListByCodes(extractRequestCodes(deleted));
+      const storageMode = config.storageMode || (db.mode === 'free' ? 'free' : 'azure');
+
       return res.json({
         success: true,
         deleted,
+        updatedEquipment,
+        storageStats: buildStorageStats(storageMode),
         message: `ลบรายการ "${deleted.request_number}" (${deleted.lototo_code}) และประวัติที่เกี่ยวข้องเรียบร้อยแล้ว`
       });
     })
