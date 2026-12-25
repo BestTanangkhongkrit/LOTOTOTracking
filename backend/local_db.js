@@ -167,6 +167,355 @@ const LINE_1_MACHINES = [
   }
 ];
 
+function buildSeedKeyEntries(prefix, areaStorage, defaultNote, electricCodes = [], pneumaticCodes = [], customNotes = {}) {
+  const entries = [];
+  for (const raw of electricCodes) {
+    const code = String(raw).trim().toUpperCase().replace(/^([A-Z])\s*(\d+)$/, '$1 $2');
+    const compact = code.replace(/\s+/g, '');
+    const extraNote = customNotes[code] || '';
+    const displayName = extraNote ? `กุญแจไฟฟ้า ${code} (สีฟ้า - ${extraNote})` : `กุญแจไฟฟ้า ${code} (สีฟ้า)`;
+    entries.push({
+      id: `EQ-${prefix}-${compact}`,
+      lototo_code: code,
+      name: displayName,
+      category: 'กุญแจไฟฟ้า',
+      color: 'สีฟ้า',
+      storage_location: areaStorage,
+      notes: extraNote ? `${defaultNote} - ${extraNote}` : defaultNote
+    });
+  }
+  for (const raw of pneumaticCodes) {
+    const code = String(raw).trim().toUpperCase().replace(/^([A-Z])\s*(\d+)$/, '$1 $2');
+    const compact = code.replace(/\s+/g, '');
+    const extraNote = customNotes[code] || '';
+    const displayName = extraNote ? `กุญแจลม ${code} (สีเหลือง - ${extraNote})` : `กุญแจลม ${code} (สีเหลือง)`;
+    entries.push({
+      id: `EQ-${prefix}-${compact}`,
+      lototo_code: code,
+      name: displayName,
+      category: 'กุญแจลม',
+      color: 'สีเหลือง',
+      storage_location: areaStorage,
+      notes: extraNote ? `${defaultNote} - ${extraNote}` : defaultNote
+    });
+  }
+  return entries;
+}
+
+function buildSharedPositionMappings(idPrefix, electricKeys = [], pneumaticKeys = [], accessories = []) {
+  return [
+    { id: `${idPrefix}-M`, position_name: 'ช่างซ่อมบำรุง', electric_keys: [...electricKeys], pneumatic_keys: [...pneumaticKeys], accessories: [...accessories], sort_order: 1 },
+    { id: `${idPrefix}-O`, position_name: 'พนักงานคุมเครื่อง', electric_keys: [...electricKeys], pneumatic_keys: [...pneumaticKeys], accessories: [...accessories], sort_order: 2 }
+  ];
+}
+
+const MIX_ICE_KEYS = buildSeedKeyEntries(
+  'MIXICE',
+  'PD1 Mix / Mix Ice',
+  'Mix Ice',
+  ['E 126', 'E 127', 'E 128', 'E 129', 'E 130', 'E 131', 'E 132', 'E 133', 'E 134', 'E 135', 'E 136', 'E 137', 'E 138', 'E 139', 'E 140', 'E 141', 'E 142', 'E 143'],
+  ['V 37', 'V 71', 'V 72', 'V 74', 'V 75', 'V 76', 'V 78', 'V 79', 'V 80', 'V 81', 'V 82', 'V 83', 'V 84', 'V 85', 'V 86', 'V 87']
+);
+
+const MIX_ICE_MACHINES = [
+  {
+    id: 'MCH-MIXICE-1',
+    name: 'ชุดจ่ายส่วนผสม (Stl07)',
+    description: 'ชุดจ่ายส่วนผสม (Stl07) - Mix Ice',
+    sort_order: 1,
+    position_mappings: buildSharedPositionMappings('MPM-MIXICE-1', ['E 126', 'E 133', 'E 134'], ['V 37', 'V 82', 'V 83', 'V 84', 'V 85'])
+  },
+  {
+    id: 'MCH-MIXICE-2',
+    name: 'Main Control Ice Coffee (Mixer)',
+    description: 'Main Control Ice Coffee (Mixer) - Mix Ice',
+    sort_order: 2,
+    position_mappings: buildSharedPositionMappings('MPM-MIXICE-2', ['E 126', 'E 127'], ['V 37', 'V 71', 'V 72'])
+  },
+  {
+    id: 'MCH-MIXICE-3',
+    name: 'ชุดเทส่วนผสม (Creamer)',
+    description: 'ชุดเทส่วนผสม (Creamer) - Mix Ice',
+    sort_order: 3,
+    position_mappings: buildSharedPositionMappings('MPM-MIXICE-3', ['E 126', 'E 135', 'E 136'], [])
+  },
+  {
+    id: 'MCH-MIXICE-4',
+    name: 'ชุดจ่ายส่วนผสม (Sugar)',
+    description: 'ชุดจ่ายส่วนผสม (Sugar) - Mix Ice',
+    sort_order: 4,
+    position_mappings: buildSharedPositionMappings('MPM-MIXICE-4', ['E 126', 'E 130', 'E 131', 'E 132'], ['V 37', 'V 78', 'V 79', 'V 80', 'V 81'])
+  },
+  {
+    id: 'MCH-MIXICE-5',
+    name: 'ชุดเทส่วนผสม (Stl07)',
+    description: 'ชุดเทส่วนผสม (Stl07) - Mix Ice',
+    sort_order: 5,
+    position_mappings: buildSharedPositionMappings('MPM-MIXICE-5', ['E 126', 'E 139', 'E 140'], [])
+  },
+  {
+    id: 'MCH-MIXICE-6',
+    name: 'เครื่องดูดฝุ่น (Dust Collector)',
+    description: 'เครื่องดูดฝุ่น (Dust Collector) - Mix Ice',
+    sort_order: 6,
+    position_mappings: buildSharedPositionMappings('MPM-MIXICE-6', ['E 126', 'E 141'], ['V 37', 'V 86'])
+  },
+  {
+    id: 'MCH-MIXICE-7',
+    name: 'ชุดจ่ายส่วนผสม (Creamer)',
+    description: 'ชุดจ่ายส่วนผสม (Creamer) - Mix Ice',
+    sort_order: 7,
+    position_mappings: buildSharedPositionMappings('MPM-MIXICE-7', ['E 126', 'E 128', 'E 129'], ['V 37', 'V 74', 'V 75', 'V 76'])
+  },
+  {
+    id: 'MCH-MIXICE-8',
+    name: 'เครื่อง Vacuum Ice Coffee',
+    description: 'เครื่อง Vacuum Ice Coffee - Mix Ice',
+    sort_order: 8,
+    position_mappings: buildSharedPositionMappings('MPM-MIXICE-8', ['E 126', 'E 142', 'E 143'], [])
+  },
+  {
+    id: 'MCH-MIXICE-9',
+    name: 'ชุดชั่งน้ำหนัก (Weighting Hopper)',
+    description: 'ชุดชั่งน้ำหนัก (Weighting Hopper) - Mix Ice',
+    sort_order: 9,
+    position_mappings: buildSharedPositionMappings('MPM-MIXICE-9', [], ['V 37', 'V 87'])
+  },
+  {
+    id: 'MCH-MIXICE-10',
+    name: 'ชุดเทส่วนผสม (Sugar)',
+    description: 'ชุดเทส่วนผสม (Sugar) - Mix Ice',
+    sort_order: 10,
+    position_mappings: buildSharedPositionMappings('MPM-MIXICE-10', ['E 126', 'E 137', 'E 138'], [])
+  }
+];
+
+const MIX_1_2_KEYS = buildSeedKeyEntries(
+  'MIX12',
+  'PD1 Mix / Mix 1-2',
+  'Mix 1-2',
+  ['E 1', 'E 2', 'E 3', 'E 4', 'E 5', 'E 6', 'E 7', 'E 9', 'E 10', 'E 14', 'E 15', 'E 31', 'E 321', 'E 325', 'E 326'],
+  ['V 1', 'V 2', 'V 3', 'V 4', 'V 5', 'V 6', 'V 7', 'V 8', 'V 9', 'V 33', 'V 95'],
+  { 'E 321': 'Main Control DB DOODY LINE X-4' }
+);
+
+const MIX_1_2_MACHINES = [
+  {
+    id: 'MCH-MIX12-1',
+    name: 'Mix 1',
+    description: 'เครื่องผสม Mix 1',
+    sort_order: 1,
+    position_mappings: [
+      { id: 'MPM-MIX12-1-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 1', 'E 2', 'E 3'], pneumatic_keys: ['V 1', 'V 2', 'V 3'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX12-1-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 2', 'E 3'], pneumatic_keys: ['V 2', 'V 3'], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX12-2',
+    name: 'เครื่อง C7 Mixer 1',
+    description: 'เครื่อง C7 Mixer 1',
+    sort_order: 2,
+    position_mappings: [
+      { id: 'MPM-MIX12-2-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 1', 'E 3'], pneumatic_keys: ['V 1'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX12-2-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 3'], pneumatic_keys: [], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX12-3',
+    name: 'Mix 2',
+    description: 'เครื่องผสม Mix 2',
+    sort_order: 3,
+    position_mappings: [
+      { id: 'MPM-MIX12-3-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 1', 'E 14', 'E 15'], pneumatic_keys: ['V 1', 'V 9', 'V 33'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX12-3-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 14', 'E 15'], pneumatic_keys: ['V 9', 'V 33'], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX12-4',
+    name: 'เครื่อง C14 Mixer 2',
+    description: 'เครื่อง C14 Mixer 2',
+    sort_order: 4,
+    position_mappings: [
+      { id: 'MPM-MIX12-4-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 1', 'E 15'], pneumatic_keys: ['V 1'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX12-4-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 15'], pneumatic_keys: [], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX12-5',
+    name: 'Storage Tank (RM) Mix 1-2',
+    description: 'Storage Tank (RM) Mix 1-2',
+    sort_order: 5,
+    position_mappings: [
+      { id: 'MPM-MIX12-5-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 1', 'E 4', 'E 5', 'E 6', 'E 7', 'E 9', 'E 10', 'E 31'], pneumatic_keys: ['V 1', 'V 3', 'V 4', 'V 5', 'V 6', 'V 7', 'V 8'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX12-5-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 4', 'E 5', 'E 6', 'E 7', 'E 9', 'E 10', 'E 31'], pneumatic_keys: ['V 3', 'V 4', 'V 5', 'V 6', 'V 7', 'V 8'], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX12-6',
+    name: 'Screw Feeder Mix 1',
+    description: 'Screw Feeder Mix 1',
+    sort_order: 6,
+    position_mappings: [
+      { id: 'MPM-MIX12-6-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 321 (Main Control DB DOODY LINE X-4)', 'E 325'], pneumatic_keys: [], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX12-6-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 325'], pneumatic_keys: [], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX12-7',
+    name: 'Screw Feeder Mix 2',
+    description: 'Screw Feeder Mix 2',
+    sort_order: 7,
+    position_mappings: [
+      { id: 'MPM-MIX12-7-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 321 (Main Control DB DOODY LINE X-4)', 'E 326'], pneumatic_keys: [], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX12-7-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 326'], pneumatic_keys: [], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX12-8',
+    name: 'Dust Collector Mixer 1-2',
+    description: 'Dust Collector Mixer 1-2',
+    sort_order: 8,
+    position_mappings: [
+      { id: 'MPM-MIX12-8-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 1'], pneumatic_keys: ['V 1', 'V 95'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX12-8-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: [], pneumatic_keys: ['V 95'], accessories: [], sort_order: 2 }
+    ]
+  }
+];
+
+const MIX_3_KEYS = buildSeedKeyEntries(
+  'MIX3',
+  'PD1 Mix / Mix 3',
+  'Mix 3',
+  ['E 17', 'E 18', 'E 19', 'E 21', 'E 22', 'E 23', 'E 24', 'E 25', 'E 27', 'E 322', 'E 327'],
+  ['V 10', 'V 11', 'V 12', 'V 13', 'V 14', 'V 15', 'V 16', 'V 17', 'V 18', 'V 19', 'V 20', 'V 96', 'V 98'],
+  { 'E 322': 'Main Control DB DOODY LINE 5-9' }
+);
+
+const MIX_3_MACHINES = [
+  {
+    id: 'MCH-MIX3-1',
+    name: 'Mix 3',
+    description: 'เครื่องผสม Mix 3',
+    sort_order: 1,
+    position_mappings: [
+      { id: 'MPM-MIX3-1-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 17', 'E 27'], pneumatic_keys: ['V 16', 'V 17', 'V 19'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX3-1-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 27'], pneumatic_keys: ['V 17', 'V 19'], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX3-2',
+    name: 'Storage Tank (RM) Mix 3',
+    description: 'Storage Tank (RM) Mix 3',
+    sort_order: 2,
+    position_mappings: [
+      { id: 'MPM-MIX3-2-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 17', 'E 18', 'E 19', 'E 21', 'E 22', 'E 23', 'E 24', 'E 25'], pneumatic_keys: ['V 16', 'V 10', 'V 11', 'V 12', 'V 13', 'V 14', 'V 15', 'V 18'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX3-2-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 18', 'E 19', 'E 21', 'E 22', 'E 23', 'E 24', 'E 25'], pneumatic_keys: ['V 10', 'V 11', 'V 12', 'V 13', 'V 14', 'V 15', 'V 18'], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX3-3',
+    name: 'Screw Feeder Mix 3',
+    description: 'Screw Feeder Mix 3',
+    sort_order: 3,
+    position_mappings: [
+      { id: 'MPM-MIX3-3-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 322 (Main Control DB DOODY LINE 5-9)', 'E 327'], pneumatic_keys: [], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX3-3-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 327'], pneumatic_keys: [], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX3-4',
+    name: 'เครื่อง C8 Mixer 3',
+    description: 'เครื่อง C8 Mixer 3',
+    sort_order: 4,
+    position_mappings: [
+      { id: 'MPM-MIX3-4-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 17'], pneumatic_keys: ['V 16', 'V 20', 'V 98'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX3-4-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: [], pneumatic_keys: ['V 20', 'V 98'], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX3-5',
+    name: 'Dust Collector Mixer 3',
+    description: 'Dust Collector Mixer 3',
+    sort_order: 5,
+    position_mappings: [
+      { id: 'MPM-MIX3-5-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 17'], pneumatic_keys: ['V 16', 'V 96'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX3-5-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: [], pneumatic_keys: ['V 96'], accessories: [], sort_order: 2 }
+    ]
+  }
+];
+
+const MIX_4_KEYS = buildSeedKeyEntries(
+  'MIX4',
+  'PD1 Mix / Mix 4',
+  'Mix 4',
+  ['E 29', 'E 34', 'E 35', 'E 36', 'E 37', 'E 38', 'E 39', 'E 40', 'E 41', 'E 116', 'E 322', 'E 328'],
+  ['V 21', 'V 22', 'V 23', 'V 24', 'V 26', 'V 27', 'V 28', 'V 29', 'V 30', 'V 31', 'V 32', 'V 97', 'V 99'],
+  { 'E 322': 'Main Control DB DOODY LINE 5-9' }
+);
+
+const MIX_4_MACHINES = [
+  {
+    id: 'MCH-MIX4-1',
+    name: 'Mix 4',
+    description: 'เครื่องผสม Mix 4',
+    sort_order: 1,
+    position_mappings: [
+      { id: 'MPM-MIX4-1-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 29', 'E 41'], pneumatic_keys: ['V 30', 'V 27', 'V 31'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX4-1-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 41'], pneumatic_keys: ['V 27', 'V 31'], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX4-2',
+    name: 'Storage Tank (RM) Mix 4',
+    description: 'Storage Tank (RM) Mix 4',
+    sort_order: 2,
+    position_mappings: [
+      { id: 'MPM-MIX4-2-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 29', 'E 34', 'E 35', 'E 36', 'E 37', 'E 38', 'E 39', 'E 40'], pneumatic_keys: ['V 30', 'V 21', 'V 22', 'V 23', 'V 24', 'V 26', 'V 28', 'V 29'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX4-2-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 34', 'E 35', 'E 36', 'E 37', 'E 38', 'E 39', 'E 40'], pneumatic_keys: ['V 21', 'V 22', 'V 23', 'V 24', 'V 26', 'V 28', 'V 29'], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX4-3',
+    name: 'Screw Feeder Mix 4',
+    description: 'Screw Feeder Mix 4',
+    sort_order: 3,
+    position_mappings: [
+      { id: 'MPM-MIX4-3-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 322 (Main Control DB DOODY LINE 5-9)', 'E 328'], pneumatic_keys: [], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX4-3-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 328'], pneumatic_keys: [], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX4-4',
+    name: 'เครื่อง C8 Mixer 4',
+    description: 'เครื่อง C8 Mixer 4',
+    sort_order: 4,
+    position_mappings: [
+      { id: 'MPM-MIX4-4-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 29'], pneumatic_keys: ['V 30', 'V 99', 'V 32'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX4-4-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: [], pneumatic_keys: ['V 99', 'V 32'], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX4-5',
+    name: 'Dust Collector Mixer 4',
+    description: 'Dust Collector Mixer 4',
+    sort_order: 5,
+    position_mappings: [
+      { id: 'MPM-MIX4-5-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 29'], pneumatic_keys: ['V 30', 'V 97'], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX4-5-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: [], pneumatic_keys: ['V 97'], accessories: [], sort_order: 2 }
+    ]
+  },
+  {
+    id: 'MCH-MIX4-6',
+    name: 'Dust Collector Rework Station',
+    description: 'Dust Collector Rework Station - Mix 4',
+    sort_order: 6,
+    position_mappings: [
+      { id: 'MPM-MIX4-6-M', position_name: 'ช่างซ่อมบำรุง', electric_keys: ['E 116'], pneumatic_keys: [], accessories: [], sort_order: 1 },
+      { id: 'MPM-MIX4-6-O', position_name: 'พนักงานคุมเครื่อง', electric_keys: ['E 116'], pneumatic_keys: [], accessories: [], sort_order: 2 }
+    ]
+  }
+];
+
 function createEmptyState() {
   return {
     version: 1,
@@ -188,6 +537,10 @@ function deepClone(obj) {
 }
 
 function normalizeAreaCompact(val) {
+  return String(val || '').replace(/[\s_-]+/g, '').trim().toUpperCase();
+}
+
+function normalizeEquipmentCodeCompact(val) {
   return String(val || '').replace(/\s+/g, '').trim().toUpperCase();
 }
 
@@ -380,17 +733,18 @@ class LocalDatabaseService {
         markMigration('20261217_move_tail_line_to_pack_subareas');
       }
 
-      const seedLinePack = (migrationKey, compactKey, defaultId, defaultName, areaDesc, keys, machines) => {
+      const seedAreaMachines = (migrationKey, subGroup, compactKey, defaultId, defaultName, areaDesc, keys, machines) => {
         if (hasMigration(migrationKey)) return;
 
+        const mainArea = subGroup.startsWith('PD2') ? 'PD2' : 'PD1';
         let area = this.state.workAreas.find(
-          w => w.sub_group === 'PD1 Pack' && normalizeAreaCompact(w.name) === compactKey
+          w => w.sub_group === subGroup && normalizeAreaCompact(w.name) === compactKey
         );
         if (!area) {
           area = {
             id: defaultId,
-            main_area: 'PD1',
-            sub_group: 'PD1 Pack',
+            main_area: mainArea,
+            sub_group: subGroup,
             name: defaultName,
             description: areaDesc,
             created_by: null,
@@ -403,8 +757,9 @@ class LocalDatabaseService {
         }
 
         for (const k of keys) {
+          const targetCompact = normalizeEquipmentCodeCompact(k.lototo_code);
           const exists = this.state.equipment.some(
-            eq => String(eq.lototo_code || '').trim().toUpperCase() === k.lototo_code.toUpperCase()
+            eq => normalizeEquipmentCodeCompact(eq.lototo_code) === targetCompact
           );
           if (!exists) {
             this.state.equipment.push({
@@ -422,7 +777,7 @@ class LocalDatabaseService {
         for (const m of machines) {
           const exists = this.state.machines.some(
             existing =>
-              existing.work_area_group === 'PD1 Pack' &&
+              existing.work_area_group === subGroup &&
               normalizeAreaCompact(existing.work_area_sub) === compactKey &&
               existing.name.trim().toLowerCase() === m.name.trim().toLowerCase()
           );
@@ -431,10 +786,10 @@ class LocalDatabaseService {
               id: m.id,
               name: m.name,
               work_area_id: area.id,
-              work_area_main: 'PD1',
-              work_area_group: 'PD1 Pack',
+              work_area_main: mainArea,
+              work_area_group: subGroup,
               work_area_sub: area.name,
-              work_area_label: `PD1 / PD1 Pack / ${area.name}`,
+              work_area_label: `${mainArea} / ${subGroup} / ${area.name}`,
               description: m.description || null,
               sort_order: m.sort_order,
               position_mappings: m.position_mappings.map(pm => ({
@@ -456,8 +811,9 @@ class LocalDatabaseService {
       };
 
       // 5. Seed Line Ice (PD1 Pack)
-      seedLinePack(
+      seedAreaMachines(
         '20261220_seed_line_ice_machines',
+        'PD1 Pack',
         'LINEICE',
         'WA-DEFAULT-LINE-ICE',
         'LINE ICE',
@@ -467,14 +823,63 @@ class LocalDatabaseService {
       );
 
       // 6. Seed Line 1 (PD1 Pack)
-      seedLinePack(
+      seedAreaMachines(
         '20261220_seed_line_1_machines',
+        'PD1 Pack',
         'LINE1',
         'WA-DEFAULT-LINE-1',
         'LINE 1',
         'สายการผลิต Line 1 ในกลุ่มงาน PD1 Pack',
         LINE_1_KEYS,
         LINE_1_MACHINES
+      );
+
+      // 7. Seed Mix Ice (PD1 Mix)
+      seedAreaMachines(
+        '20261225_seed_mix_ice_machines',
+        'PD1 Mix',
+        'MIXICE',
+        'WA-DEFAULT-MIX-ICE',
+        'Mix Ice',
+        'พื้นที่ผสม Mix Ice ในกลุ่มงาน PD1 Mix',
+        MIX_ICE_KEYS,
+        MIX_ICE_MACHINES
+      );
+
+      // 8. Seed Mix 1-2 (PD1 Mix)
+      seedAreaMachines(
+        '20261225_seed_mix_1_2_machines',
+        'PD1 Mix',
+        'MIX12',
+        'WA-DEFAULT-MIX-1-2',
+        'Mix 1-2',
+        'พื้นที่ผสม Mix 1-2 ในกลุ่มงาน PD1 Mix',
+        MIX_1_2_KEYS,
+        MIX_1_2_MACHINES
+      );
+
+      // 9. Seed Mix 3 (PD1 Mix)
+      seedAreaMachines(
+        '20261225_seed_mix_3_machines',
+        'PD1 Mix',
+        'MIX3',
+        'WA-DEFAULT-MIX-3',
+        'Mix 3',
+        'พื้นที่ผสม Mix 3 ในกลุ่มงาน PD1 Mix',
+        MIX_3_KEYS,
+        MIX_3_MACHINES
+      );
+
+      // 10. Seed Mix 4 (PD1 Mix)
+      seedAreaMachines(
+        '20261225_seed_mix_4_machines',
+        'PD1 Mix',
+        'MIX4',
+        'WA-DEFAULT-MIX-4',
+        'Mix 4',
+        'พื้นที่ผสม Mix 4 ในกลุ่มงาน PD1 Mix',
+        MIX_4_KEYS,
+        MIX_4_MACHINES
       );
 
       if (dirty) {

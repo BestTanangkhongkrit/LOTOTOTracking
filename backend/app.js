@@ -56,12 +56,12 @@ function getWorkAreaSubRank(area) {
   const normalized = name.replace(/[\s_-]+/g, ' ').trim().toUpperCase();
 
   if (mainArea === 'PD1' || !mainArea) {
-    if (/^LINE\s*ICE$/.test(normalized)) {
+    if (/^(LINE|MIX)\s*ICE$/.test(normalized)) {
       return { bucket: 0, num: 0 };
     }
-    const lineMatch = normalized.match(/^LINE\s*(\d+)$/);
+    const lineMatch = normalized.match(/^(LINE|MIX)\s*(\d+)(?:\s+\d+)?$/);
     if (lineMatch) {
-      return { bucket: 1, num: parseInt(lineMatch[1], 10) };
+      return { bucket: 1, num: parseInt(lineMatch[2], 10) };
     }
   }
   return { bucket: 2, num: 0 };

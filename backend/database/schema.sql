@@ -825,3 +825,526 @@ BEGIN
     VALUES (N''20261220_seed_line_1_machines'');
 END;
 ');
+
+-- ------------------------------------------------------------------------------
+-- One-time Data Migration: Seed Mix Ice (PD1 Mix) Machines, Positions & Keys
+-- ------------------------------------------------------------------------------
+EXEC(N'
+IF NOT EXISTS (SELECT 1 FROM dbo.SchemaMigrations WHERE migration_key = N''20261225_seed_mix_ice_machines'')
+BEGIN
+    DECLARE @mixIceId NVARCHAR(50) = NULL;
+    DECLARE @mixIceName NVARCHAR(120) = N''Mix Ice'';
+
+    SELECT TOP 1 @mixIceId = id, @mixIceName = name
+    FROM dbo.WorkAreas
+    WHERE sub_group = N''PD1 Mix''
+      AND UPPER(REPLACE(REPLACE(LTRIM(RTRIM(name)), N'' '', N''''), N''-'', N'''')) = N''MIXICE'';
+
+    IF @mixIceId IS NULL
+    BEGIN
+        SET @mixIceId = N''WA-DEFAULT-MIX-ICE'';
+        SET @mixIceName = N''Mix Ice'';
+        INSERT INTO dbo.WorkAreas (id, main_area, sub_group, name, description, created_by_name)
+        VALUES (@mixIceId, N''PD1'', N''PD1 Mix'', @mixIceName, N''พื้นที่ผสม Mix Ice ในกลุ่มงาน PD1 Mix'', N''System'');
+    END;
+
+    -- Seed Mix Ice keys (18 electric + 16 pneumatic)
+    DECLARE @mixIceKeys TABLE (id NVARCHAR(50), code NVARCHAR(50), name NVARCHAR(150), category NVARCHAR(50), color NVARCHAR(30), notes NVARCHAR(255));
+    INSERT INTO @mixIceKeys (id, code, name, category, color, notes) VALUES
+        (N''EQ-MIXICE-E126'', N''E 126'', N''กุญแจไฟฟ้า E 126 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E127'', N''E 127'', N''กุญแจไฟฟ้า E 127 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E128'', N''E 128'', N''กุญแจไฟฟ้า E 128 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E129'', N''E 129'', N''กุญแจไฟฟ้า E 129 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E130'', N''E 130'', N''กุญแจไฟฟ้า E 130 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E131'', N''E 131'', N''กุญแจไฟฟ้า E 131 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E132'', N''E 132'', N''กุญแจไฟฟ้า E 132 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E133'', N''E 133'', N''กุญแจไฟฟ้า E 133 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E134'', N''E 134'', N''กุญแจไฟฟ้า E 134 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E135'', N''E 135'', N''กุญแจไฟฟ้า E 135 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E136'', N''E 136'', N''กุญแจไฟฟ้า E 136 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E137'', N''E 137'', N''กุญแจไฟฟ้า E 137 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E138'', N''E 138'', N''กุญแจไฟฟ้า E 138 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E139'', N''E 139'', N''กุญแจไฟฟ้า E 139 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E140'', N''E 140'', N''กุญแจไฟฟ้า E 140 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E141'', N''E 141'', N''กุญแจไฟฟ้า E 141 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E142'', N''E 142'', N''กุญแจไฟฟ้า E 142 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-E143'', N''E 143'', N''กุญแจไฟฟ้า E 143 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix Ice''),
+        (N''EQ-MIXICE-V37'', N''V 37'', N''กุญแจลม V 37 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V71'', N''V 71'', N''กุญแจลม V 71 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V72'', N''V 72'', N''กุญแจลม V 72 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V74'', N''V 74'', N''กุญแจลม V 74 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V75'', N''V 75'', N''กุญแจลม V 75 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V76'', N''V 76'', N''กุญแจลม V 76 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V78'', N''V 78'', N''กุญแจลม V 78 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V79'', N''V 79'', N''กุญแจลม V 79 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V80'', N''V 80'', N''กุญแจลม V 80 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V81'', N''V 81'', N''กุญแจลม V 81 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V82'', N''V 82'', N''กุญแจลม V 82 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V83'', N''V 83'', N''กุญแจลม V 83 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V84'', N''V 84'', N''กุญแจลม V 84 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V85'', N''V 85'', N''กุญแจลม V 85 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V86'', N''V 86'', N''กุญแจลม V 86 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice''),
+        (N''EQ-MIXICE-V87'', N''V 87'', N''กุญแจลม V 87 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix Ice'');
+
+    INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+    SELECT k.id, k.code, k.name, k.category, k.color, N''PD1 Mix / Mix Ice'', N''AVAILABLE'', k.notes
+    FROM @mixIceKeys k
+    WHERE NOT EXISTS (
+        SELECT 1 FROM dbo.LototoEquipment e
+        WHERE UPPER(REPLACE(LTRIM(RTRIM(e.lototo_code)), N'' '', N'''')) = UPPER(REPLACE(k.code, N'' '', N''''))
+    );
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mixIceName AND name = N''ชุดจ่ายส่วนผสม (Stl07)'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIXICE-1'', N''ชุดจ่ายส่วนผสม (Stl07)'', @mixIceId, N''PD1'', N''PD1 Mix'', @mixIceName, N''ชุดจ่ายส่วนผสม (Stl07) - Mix Ice'', 1, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIXICE-1-M'', N''MCH-MIXICE-1'', N''ช่างซ่อมบำรุง'', N''["E 126","E 133","E 134"]'', N''["V 37","V 82","V 83","V 84","V 85"]'', N''[]'', 1),
+            (N''MPM-MIXICE-1-O'', N''MCH-MIXICE-1'', N''พนักงานคุมเครื่อง'', N''["E 126","E 133","E 134"]'', N''["V 37","V 82","V 83","V 84","V 85"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mixIceName AND name = N''Main Control Ice Coffee (Mixer)'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIXICE-2'', N''Main Control Ice Coffee (Mixer)'', @mixIceId, N''PD1'', N''PD1 Mix'', @mixIceName, N''Main Control Ice Coffee (Mixer) - Mix Ice'', 2, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIXICE-2-M'', N''MCH-MIXICE-2'', N''ช่างซ่อมบำรุง'', N''["E 126","E 127"]'', N''["V 37","V 71","V 72"]'', N''[]'', 1),
+            (N''MPM-MIXICE-2-O'', N''MCH-MIXICE-2'', N''พนักงานคุมเครื่อง'', N''["E 126","E 127"]'', N''["V 37","V 71","V 72"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mixIceName AND name = N''ชุดเทส่วนผสม (Creamer)'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIXICE-3'', N''ชุดเทส่วนผสม (Creamer)'', @mixIceId, N''PD1'', N''PD1 Mix'', @mixIceName, N''ชุดเทส่วนผสม (Creamer) - Mix Ice'', 3, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIXICE-3-M'', N''MCH-MIXICE-3'', N''ช่างซ่อมบำรุง'', N''["E 126","E 135","E 136"]'', N''[]'', N''[]'', 1),
+            (N''MPM-MIXICE-3-O'', N''MCH-MIXICE-3'', N''พนักงานคุมเครื่อง'', N''["E 126","E 135","E 136"]'', N''[]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mixIceName AND name = N''ชุดจ่ายส่วนผสม (Sugar)'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIXICE-4'', N''ชุดจ่ายส่วนผสม (Sugar)'', @mixIceId, N''PD1'', N''PD1 Mix'', @mixIceName, N''ชุดจ่ายส่วนผสม (Sugar) - Mix Ice'', 4, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIXICE-4-M'', N''MCH-MIXICE-4'', N''ช่างซ่อมบำรุง'', N''["E 126","E 130","E 131","E 132"]'', N''["V 37","V 78","V 79","V 80","V 81"]'', N''[]'', 1),
+            (N''MPM-MIXICE-4-O'', N''MCH-MIXICE-4'', N''พนักงานคุมเครื่อง'', N''["E 126","E 130","E 131","E 132"]'', N''["V 37","V 78","V 79","V 80","V 81"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mixIceName AND name = N''ชุดเทส่วนผสม (Stl07)'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIXICE-5'', N''ชุดเทส่วนผสม (Stl07)'', @mixIceId, N''PD1'', N''PD1 Mix'', @mixIceName, N''ชุดเทส่วนผสม (Stl07) - Mix Ice'', 5, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIXICE-5-M'', N''MCH-MIXICE-5'', N''ช่างซ่อมบำรุง'', N''["E 126","E 139","E 140"]'', N''[]'', N''[]'', 1),
+            (N''MPM-MIXICE-5-O'', N''MCH-MIXICE-5'', N''พนักงานคุมเครื่อง'', N''["E 126","E 139","E 140"]'', N''[]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mixIceName AND name = N''เครื่องดูดฝุ่น (Dust Collector)'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIXICE-6'', N''เครื่องดูดฝุ่น (Dust Collector)'', @mixIceId, N''PD1'', N''PD1 Mix'', @mixIceName, N''เครื่องดูดฝุ่น (Dust Collector) - Mix Ice'', 6, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIXICE-6-M'', N''MCH-MIXICE-6'', N''ช่างซ่อมบำรุง'', N''["E 126","E 141"]'', N''["V 37","V 86"]'', N''[]'', 1),
+            (N''MPM-MIXICE-6-O'', N''MCH-MIXICE-6'', N''พนักงานคุมเครื่อง'', N''["E 126","E 141"]'', N''["V 37","V 86"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mixIceName AND name = N''ชุดจ่ายส่วนผสม (Creamer)'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIXICE-7'', N''ชุดจ่ายส่วนผสม (Creamer)'', @mixIceId, N''PD1'', N''PD1 Mix'', @mixIceName, N''ชุดจ่ายส่วนผสม (Creamer) - Mix Ice'', 7, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIXICE-7-M'', N''MCH-MIXICE-7'', N''ช่างซ่อมบำรุง'', N''["E 126","E 128","E 129"]'', N''["V 37","V 74","V 75","V 76"]'', N''[]'', 1),
+            (N''MPM-MIXICE-7-O'', N''MCH-MIXICE-7'', N''พนักงานคุมเครื่อง'', N''["E 126","E 128","E 129"]'', N''["V 37","V 74","V 75","V 76"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mixIceName AND name = N''เครื่อง Vacuum Ice Coffee'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIXICE-8'', N''เครื่อง Vacuum Ice Coffee'', @mixIceId, N''PD1'', N''PD1 Mix'', @mixIceName, N''เครื่อง Vacuum Ice Coffee - Mix Ice'', 8, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIXICE-8-M'', N''MCH-MIXICE-8'', N''ช่างซ่อมบำรุง'', N''["E 126","E 142","E 143"]'', N''[]'', N''[]'', 1),
+            (N''MPM-MIXICE-8-O'', N''MCH-MIXICE-8'', N''พนักงานคุมเครื่อง'', N''["E 126","E 142","E 143"]'', N''[]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mixIceName AND name = N''ชุดชั่งน้ำหนัก (Weighting Hopper)'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIXICE-9'', N''ชุดชั่งน้ำหนัก (Weighting Hopper)'', @mixIceId, N''PD1'', N''PD1 Mix'', @mixIceName, N''ชุดชั่งน้ำหนัก (Weighting Hopper) - Mix Ice'', 9, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIXICE-9-M'', N''MCH-MIXICE-9'', N''ช่างซ่อมบำรุง'', N''[]'', N''["V 37","V 87"]'', N''[]'', 1),
+            (N''MPM-MIXICE-9-O'', N''MCH-MIXICE-9'', N''พนักงานคุมเครื่อง'', N''[]'', N''["V 37","V 87"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mixIceName AND name = N''ชุดเทส่วนผสม (Sugar)'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIXICE-10'', N''ชุดเทส่วนผสม (Sugar)'', @mixIceId, N''PD1'', N''PD1 Mix'', @mixIceName, N''ชุดเทส่วนผสม (Sugar) - Mix Ice'', 10, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIXICE-10-M'', N''MCH-MIXICE-10'', N''ช่างซ่อมบำรุง'', N''["E 126","E 137","E 138"]'', N''[]'', N''[]'', 1),
+            (N''MPM-MIXICE-10-O'', N''MCH-MIXICE-10'', N''พนักงานคุมเครื่อง'', N''["E 126","E 137","E 138"]'', N''[]'', N''[]'', 2);
+    END;
+
+    INSERT INTO dbo.SchemaMigrations (migration_key)
+    VALUES (N''20261225_seed_mix_ice_machines'');
+END;
+');
+
+-- ------------------------------------------------------------------------------
+-- One-time Data Migration: Seed Mix 1-2 (PD1 Mix) Machines, Positions & Keys
+-- ------------------------------------------------------------------------------
+EXEC(N'
+IF NOT EXISTS (SELECT 1 FROM dbo.SchemaMigrations WHERE migration_key = N''20261225_seed_mix_1_2_machines'')
+BEGIN
+    DECLARE @mix12Id NVARCHAR(50) = NULL;
+    DECLARE @mix12Name NVARCHAR(120) = N''Mix 1-2'';
+
+    SELECT TOP 1 @mix12Id = id, @mix12Name = name
+    FROM dbo.WorkAreas
+    WHERE sub_group = N''PD1 Mix''
+      AND UPPER(REPLACE(REPLACE(LTRIM(RTRIM(name)), N'' '', N''''), N''-'', N'''')) = N''MIX12'';
+
+    IF @mix12Id IS NULL
+    BEGIN
+        SET @mix12Id = N''WA-DEFAULT-MIX-1-2'';
+        SET @mix12Name = N''Mix 1-2'';
+        INSERT INTO dbo.WorkAreas (id, main_area, sub_group, name, description, created_by_name)
+        VALUES (@mix12Id, N''PD1'', N''PD1 Mix'', @mix12Name, N''พื้นที่ผสม Mix 1-2 ในกลุ่มงาน PD1 Mix'', N''System'');
+    END;
+
+    DECLARE @mix12Keys TABLE (id NVARCHAR(50), code NVARCHAR(50), name NVARCHAR(150), category NVARCHAR(50), color NVARCHAR(30), notes NVARCHAR(255));
+    INSERT INTO @mix12Keys (id, code, name, category, color, notes) VALUES
+        (N''EQ-MIX12-E1'', N''E 1'', N''กุญแจไฟฟ้า E 1 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-E2'', N''E 2'', N''กุญแจไฟฟ้า E 2 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-E3'', N''E 3'', N''กุญแจไฟฟ้า E 3 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-E4'', N''E 4'', N''กุญแจไฟฟ้า E 4 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-E5'', N''E 5'', N''กุญแจไฟฟ้า E 5 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-E6'', N''E 6'', N''กุญแจไฟฟ้า E 6 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-E7'', N''E 7'', N''กุญแจไฟฟ้า E 7 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-E9'', N''E 9'', N''กุญแจไฟฟ้า E 9 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-E10'', N''E 10'', N''กุญแจไฟฟ้า E 10 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-E14'', N''E 14'', N''กุญแจไฟฟ้า E 14 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-E15'', N''E 15'', N''กุญแจไฟฟ้า E 15 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-E31'', N''E 31'', N''กุญแจไฟฟ้า E 31 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-E321'', N''E 321'', N''กุญแจไฟฟ้า E 321 (สีฟ้า - Main Control DB DOODY LINE X-4)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2 - Main Control DB DOODY LINE X-4''),
+        (N''EQ-MIX12-E325'', N''E 325'', N''กุญแจไฟฟ้า E 325 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-E326'', N''E 326'', N''กุญแจไฟฟ้า E 326 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 1-2''),
+        (N''EQ-MIX12-V1'', N''V 1'', N''กุญแจลม V 1 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 1-2''),
+        (N''EQ-MIX12-V2'', N''V 2'', N''กุญแจลม V 2 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 1-2''),
+        (N''EQ-MIX12-V3'', N''V 3'', N''กุญแจลม V 3 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 1-2''),
+        (N''EQ-MIX12-V4'', N''V 4'', N''กุญแจลม V 4 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 1-2''),
+        (N''EQ-MIX12-V5'', N''V 5'', N''กุญแจลม V 5 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 1-2''),
+        (N''EQ-MIX12-V6'', N''V 6'', N''กุญแจลม V 6 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 1-2''),
+        (N''EQ-MIX12-V7'', N''V 7'', N''กุญแจลม V 7 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 1-2''),
+        (N''EQ-MIX12-V8'', N''V 8'', N''กุญแจลม V 8 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 1-2''),
+        (N''EQ-MIX12-V9'', N''V 9'', N''กุญแจลม V 9 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 1-2''),
+        (N''EQ-MIX12-V33'', N''V 33'', N''กุญแจลม V 33 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 1-2''),
+        (N''EQ-MIX12-V95'', N''V 95'', N''กุญแจลม V 95 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 1-2'');
+
+    INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+    SELECT k.id, k.code, k.name, k.category, k.color, N''PD1 Mix / Mix 1-2'', N''AVAILABLE'', k.notes
+    FROM @mix12Keys k
+    WHERE NOT EXISTS (
+        SELECT 1 FROM dbo.LototoEquipment e
+        WHERE UPPER(REPLACE(LTRIM(RTRIM(e.lototo_code)), N'' '', N'''')) = UPPER(REPLACE(k.code, N'' '', N''''))
+    );
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix12Name AND name = N''Mix 1'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX12-1'', N''Mix 1'', @mix12Id, N''PD1'', N''PD1 Mix'', @mix12Name, N''เครื่องผสม Mix 1'', 1, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX12-1-M'', N''MCH-MIX12-1'', N''ช่างซ่อมบำรุง'', N''["E 1","E 2","E 3"]'', N''["V 1","V 2","V 3"]'', N''[]'', 1),
+            (N''MPM-MIX12-1-O'', N''MCH-MIX12-1'', N''พนักงานคุมเครื่อง'', N''["E 2","E 3"]'', N''["V 2","V 3"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix12Name AND name = N''เครื่อง C7 Mixer 1'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX12-2'', N''เครื่อง C7 Mixer 1'', @mix12Id, N''PD1'', N''PD1 Mix'', @mix12Name, N''เครื่อง C7 Mixer 1'', 2, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX12-2-M'', N''MCH-MIX12-2'', N''ช่างซ่อมบำรุง'', N''["E 1","E 3"]'', N''["V 1"]'', N''[]'', 1),
+            (N''MPM-MIX12-2-O'', N''MCH-MIX12-2'', N''พนักงานคุมเครื่อง'', N''["E 3"]'', N''[]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix12Name AND name = N''Mix 2'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX12-3'', N''Mix 2'', @mix12Id, N''PD1'', N''PD1 Mix'', @mix12Name, N''เครื่องผสม Mix 2'', 3, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX12-3-M'', N''MCH-MIX12-3'', N''ช่างซ่อมบำรุง'', N''["E 1","E 14","E 15"]'', N''["V 1","V 9","V 33"]'', N''[]'', 1),
+            (N''MPM-MIX12-3-O'', N''MCH-MIX12-3'', N''พนักงานคุมเครื่อง'', N''["E 14","E 15"]'', N''["V 9","V 33"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix12Name AND name = N''เครื่อง C14 Mixer 2'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX12-4'', N''เครื่อง C14 Mixer 2'', @mix12Id, N''PD1'', N''PD1 Mix'', @mix12Name, N''เครื่อง C14 Mixer 2'', 4, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX12-4-M'', N''MCH-MIX12-4'', N''ช่างซ่อมบำรุง'', N''["E 1","E 15"]'', N''["V 1"]'', N''[]'', 1),
+            (N''MPM-MIX12-4-O'', N''MCH-MIX12-4'', N''พนักงานคุมเครื่อง'', N''["E 15"]'', N''[]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix12Name AND name = N''Storage Tank (RM) Mix 1-2'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX12-5'', N''Storage Tank (RM) Mix 1-2'', @mix12Id, N''PD1'', N''PD1 Mix'', @mix12Name, N''Storage Tank (RM) Mix 1-2'', 5, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX12-5-M'', N''MCH-MIX12-5'', N''ช่างซ่อมบำรุง'', N''["E 1","E 4","E 5","E 6","E 7","E 9","E 10","E 31"]'', N''["V 1","V 3","V 4","V 5","V 6","V 7","V 8"]'', N''[]'', 1),
+            (N''MPM-MIX12-5-O'', N''MCH-MIX12-5'', N''พนักงานคุมเครื่อง'', N''["E 4","E 5","E 6","E 7","E 9","E 10","E 31"]'', N''["V 3","V 4","V 5","V 6","V 7","V 8"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix12Name AND name = N''Screw Feeder Mix 1'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX12-6'', N''Screw Feeder Mix 1'', @mix12Id, N''PD1'', N''PD1 Mix'', @mix12Name, N''Screw Feeder Mix 1'', 6, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX12-6-M'', N''MCH-MIX12-6'', N''ช่างซ่อมบำรุง'', N''["E 321 (Main Control DB DOODY LINE X-4)","E 325"]'', N''[]'', N''[]'', 1),
+            (N''MPM-MIX12-6-O'', N''MCH-MIX12-6'', N''พนักงานคุมเครื่อง'', N''["E 325"]'', N''[]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix12Name AND name = N''Screw Feeder Mix 2'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX12-7'', N''Screw Feeder Mix 2'', @mix12Id, N''PD1'', N''PD1 Mix'', @mix12Name, N''Screw Feeder Mix 2'', 7, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX12-7-M'', N''MCH-MIX12-7'', N''ช่างซ่อมบำรุง'', N''["E 321 (Main Control DB DOODY LINE X-4)","E 326"]'', N''[]'', N''[]'', 1),
+            (N''MPM-MIX12-7-O'', N''MCH-MIX12-7'', N''พนักงานคุมเครื่อง'', N''["E 326"]'', N''[]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix12Name AND name = N''Dust Collector Mixer 1-2'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX12-8'', N''Dust Collector Mixer 1-2'', @mix12Id, N''PD1'', N''PD1 Mix'', @mix12Name, N''Dust Collector Mixer 1-2'', 8, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX12-8-M'', N''MCH-MIX12-8'', N''ช่างซ่อมบำรุง'', N''["E 1"]'', N''["V 1","V 95"]'', N''[]'', 1),
+            (N''MPM-MIX12-8-O'', N''MCH-MIX12-8'', N''พนักงานคุมเครื่อง'', N''[]'', N''["V 95"]'', N''[]'', 2);
+    END;
+
+    INSERT INTO dbo.SchemaMigrations (migration_key)
+    VALUES (N''20261225_seed_mix_1_2_machines'');
+END;
+');
+
+-- ------------------------------------------------------------------------------
+-- One-time Data Migration: Seed Mix 3 (PD1 Mix) Machines, Positions & Keys
+-- ------------------------------------------------------------------------------
+EXEC(N'
+IF NOT EXISTS (SELECT 1 FROM dbo.SchemaMigrations WHERE migration_key = N''20261225_seed_mix_3_machines'')
+BEGIN
+    DECLARE @mix3Id NVARCHAR(50) = NULL;
+    DECLARE @mix3Name NVARCHAR(120) = N''Mix 3'';
+
+    SELECT TOP 1 @mix3Id = id, @mix3Name = name
+    FROM dbo.WorkAreas
+    WHERE sub_group = N''PD1 Mix''
+      AND UPPER(REPLACE(REPLACE(LTRIM(RTRIM(name)), N'' '', N''''), N''-'', N'''')) = N''MIX3'';
+
+    IF @mix3Id IS NULL
+    BEGIN
+        SET @mix3Id = N''WA-DEFAULT-MIX-3'';
+        SET @mix3Name = N''Mix 3'';
+        INSERT INTO dbo.WorkAreas (id, main_area, sub_group, name, description, created_by_name)
+        VALUES (@mix3Id, N''PD1'', N''PD1 Mix'', @mix3Name, N''พื้นที่ผสม Mix 3 ในกลุ่มงาน PD1 Mix'', N''System'');
+    END;
+
+    DECLARE @mix3Keys TABLE (id NVARCHAR(50), code NVARCHAR(50), name NVARCHAR(150), category NVARCHAR(50), color NVARCHAR(30), notes NVARCHAR(255));
+    INSERT INTO @mix3Keys (id, code, name, category, color, notes) VALUES
+        (N''EQ-MIX3-E17'', N''E 17'', N''กุญแจไฟฟ้า E 17 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 3''),
+        (N''EQ-MIX3-E18'', N''E 18'', N''กุญแจไฟฟ้า E 18 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 3''),
+        (N''EQ-MIX3-E19'', N''E 19'', N''กุญแจไฟฟ้า E 19 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 3''),
+        (N''EQ-MIX3-E21'', N''E 21'', N''กุญแจไฟฟ้า E 21 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 3''),
+        (N''EQ-MIX3-E22'', N''E 22'', N''กุญแจไฟฟ้า E 22 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 3''),
+        (N''EQ-MIX3-E23'', N''E 23'', N''กุญแจไฟฟ้า E 23 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 3''),
+        (N''EQ-MIX3-E24'', N''E 24'', N''กุญแจไฟฟ้า E 24 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 3''),
+        (N''EQ-MIX3-E25'', N''E 25'', N''กุญแจไฟฟ้า E 25 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 3''),
+        (N''EQ-MIX3-E27'', N''E 27'', N''กุญแจไฟฟ้า E 27 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 3''),
+        (N''EQ-MIX3-E322'', N''E 322'', N''กุญแจไฟฟ้า E 322 (สีฟ้า - Main Control DB DOODY LINE 5-9)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 3 - Main Control DB DOODY LINE 5-9''),
+        (N''EQ-MIX3-E327'', N''E 327'', N''กุญแจไฟฟ้า E 327 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 3''),
+        (N''EQ-MIX3-V10'', N''V 10'', N''กุญแจลม V 10 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 3''),
+        (N''EQ-MIX3-V11'', N''V 11'', N''กุญแจลม V 11 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 3''),
+        (N''EQ-MIX3-V12'', N''V 12'', N''กุญแจลม V 12 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 3''),
+        (N''EQ-MIX3-V13'', N''V 13'', N''กุญแจลม V 13 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 3''),
+        (N''EQ-MIX3-V14'', N''V 14'', N''กุญแจลม V 14 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 3''),
+        (N''EQ-MIX3-V15'', N''V 15'', N''กุญแจลม V 15 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 3''),
+        (N''EQ-MIX3-V16'', N''V 16'', N''กุญแจลม V 16 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 3''),
+        (N''EQ-MIX3-V17'', N''V 17'', N''กุญแจลม V 17 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 3''),
+        (N''EQ-MIX3-V18'', N''V 18'', N''กุญแจลม V 18 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 3''),
+        (N''EQ-MIX3-V19'', N''V 19'', N''กุญแจลม V 19 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 3''),
+        (N''EQ-MIX3-V20'', N''V 20'', N''กุญแจลม V 20 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 3''),
+        (N''EQ-MIX3-V96'', N''V 96'', N''กุญแจลม V 96 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 3''),
+        (N''EQ-MIX3-V98'', N''V 98'', N''กุญแจลม V 98 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 3'');
+
+    INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+    SELECT k.id, k.code, k.name, k.category, k.color, N''PD1 Mix / Mix 3'', N''AVAILABLE'', k.notes
+    FROM @mix3Keys k
+    WHERE NOT EXISTS (
+        SELECT 1 FROM dbo.LototoEquipment e
+        WHERE UPPER(REPLACE(LTRIM(RTRIM(e.lototo_code)), N'' '', N'''')) = UPPER(REPLACE(k.code, N'' '', N''''))
+    );
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix3Name AND name = N''Mix 3'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX3-1'', N''Mix 3'', @mix3Id, N''PD1'', N''PD1 Mix'', @mix3Name, N''เครื่องผสม Mix 3'', 1, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX3-1-M'', N''MCH-MIX3-1'', N''ช่างซ่อมบำรุง'', N''["E 17","E 27"]'', N''["V 16","V 17","V 19"]'', N''[]'', 1),
+            (N''MPM-MIX3-1-O'', N''MCH-MIX3-1'', N''พนักงานคุมเครื่อง'', N''["E 27"]'', N''["V 17","V 19"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix3Name AND name = N''Storage Tank (RM) Mix 3'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX3-2'', N''Storage Tank (RM) Mix 3'', @mix3Id, N''PD1'', N''PD1 Mix'', @mix3Name, N''Storage Tank (RM) Mix 3'', 2, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX3-2-M'', N''MCH-MIX3-2'', N''ช่างซ่อมบำรุง'', N''["E 17","E 18","E 19","E 21","E 22","E 23","E 24","E 25"]'', N''["V 16","V 10","V 11","V 12","V 13","V 14","V 15","V 18"]'', N''[]'', 1),
+            (N''MPM-MIX3-2-O'', N''MCH-MIX3-2'', N''พนักงานคุมเครื่อง'', N''["E 18","E 19","E 21","E 22","E 23","E 24","E 25"]'', N''["V 10","V 11","V 12","V 13","V 14","V 15","V 18"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix3Name AND name = N''Screw Feeder Mix 3'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX3-3'', N''Screw Feeder Mix 3'', @mix3Id, N''PD1'', N''PD1 Mix'', @mix3Name, N''Screw Feeder Mix 3'', 3, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX3-3-M'', N''MCH-MIX3-3'', N''ช่างซ่อมบำรุง'', N''["E 322 (Main Control DB DOODY LINE 5-9)","E 327"]'', N''[]'', N''[]'', 1),
+            (N''MPM-MIX3-3-O'', N''MCH-MIX3-3'', N''พนักงานคุมเครื่อง'', N''["E 327"]'', N''[]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix3Name AND name = N''เครื่อง C8 Mixer 3'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX3-4'', N''เครื่อง C8 Mixer 3'', @mix3Id, N''PD1'', N''PD1 Mix'', @mix3Name, N''เครื่อง C8 Mixer 3'', 4, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX3-4-M'', N''MCH-MIX3-4'', N''ช่างซ่อมบำรุง'', N''["E 17"]'', N''["V 16","V 20","V 98"]'', N''[]'', 1),
+            (N''MPM-MIX3-4-O'', N''MCH-MIX3-4'', N''พนักงานคุมเครื่อง'', N''[]'', N''["V 20","V 98"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix3Name AND name = N''Dust Collector Mixer 3'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX3-5'', N''Dust Collector Mixer 3'', @mix3Id, N''PD1'', N''PD1 Mix'', @mix3Name, N''Dust Collector Mixer 3'', 5, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX3-5-M'', N''MCH-MIX3-5'', N''ช่างซ่อมบำรุง'', N''["E 17"]'', N''["V 16","V 96"]'', N''[]'', 1),
+            (N''MPM-MIX3-5-O'', N''MCH-MIX3-5'', N''พนักงานคุมเครื่อง'', N''[]'', N''["V 96"]'', N''[]'', 2);
+    END;
+
+    INSERT INTO dbo.SchemaMigrations (migration_key)
+    VALUES (N''20261225_seed_mix_3_machines'');
+END;
+');
+
+-- ------------------------------------------------------------------------------
+-- One-time Data Migration: Seed Mix 4 (PD1 Mix) Machines, Positions & Keys
+-- ------------------------------------------------------------------------------
+EXEC(N'
+IF NOT EXISTS (SELECT 1 FROM dbo.SchemaMigrations WHERE migration_key = N''20261225_seed_mix_4_machines'')
+BEGIN
+    DECLARE @mix4Id NVARCHAR(50) = NULL;
+    DECLARE @mix4Name NVARCHAR(120) = N''Mix 4'';
+
+    SELECT TOP 1 @mix4Id = id, @mix4Name = name
+    FROM dbo.WorkAreas
+    WHERE sub_group = N''PD1 Mix''
+      AND UPPER(REPLACE(REPLACE(LTRIM(RTRIM(name)), N'' '', N''''), N''-'', N'''')) = N''MIX4'';
+
+    IF @mix4Id IS NULL
+    BEGIN
+        SET @mix4Id = N''WA-DEFAULT-MIX-4'';
+        SET @mix4Name = N''Mix 4'';
+        INSERT INTO dbo.WorkAreas (id, main_area, sub_group, name, description, created_by_name)
+        VALUES (@mix4Id, N''PD1'', N''PD1 Mix'', @mix4Name, N''พื้นที่ผสม Mix 4 ในกลุ่มงาน PD1 Mix'', N''System'');
+    END;
+
+    DECLARE @mix4Keys TABLE (id NVARCHAR(50), code NVARCHAR(50), name NVARCHAR(150), category NVARCHAR(50), color NVARCHAR(30), notes NVARCHAR(255));
+    INSERT INTO @mix4Keys (id, code, name, category, color, notes) VALUES
+        (N''EQ-MIX4-E29'', N''E 29'', N''กุญแจไฟฟ้า E 29 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 4''),
+        (N''EQ-MIX4-E34'', N''E 34'', N''กุญแจไฟฟ้า E 34 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 4''),
+        (N''EQ-MIX4-E35'', N''E 35'', N''กุญแจไฟฟ้า E 35 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 4''),
+        (N''EQ-MIX4-E36'', N''E 36'', N''กุญแจไฟฟ้า E 36 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 4''),
+        (N''EQ-MIX4-E37'', N''E 37'', N''กุญแจไฟฟ้า E 37 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 4''),
+        (N''EQ-MIX4-E38'', N''E 38'', N''กุญแจไฟฟ้า E 38 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 4''),
+        (N''EQ-MIX4-E39'', N''E 39'', N''กุญแจไฟฟ้า E 39 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 4''),
+        (N''EQ-MIX4-E40'', N''E 40'', N''กุญแจไฟฟ้า E 40 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 4''),
+        (N''EQ-MIX4-E41'', N''E 41'', N''กุญแจไฟฟ้า E 41 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 4''),
+        (N''EQ-MIX4-E116'', N''E 116'', N''กุญแจไฟฟ้า E 116 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 4''),
+        (N''EQ-MIX4-E322'', N''E 322'', N''กุญแจไฟฟ้า E 322 (สีฟ้า - Main Control DB DOODY LINE 5-9)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 4 - Main Control DB DOODY LINE 5-9''),
+        (N''EQ-MIX4-E328'', N''E 328'', N''กุญแจไฟฟ้า E 328 (สีฟ้า)'', N''กุญแจไฟฟ้า'', N''สีฟ้า'', N''Mix 4''),
+        (N''EQ-MIX4-V21'', N''V 21'', N''กุญแจลม V 21 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 4''),
+        (N''EQ-MIX4-V22'', N''V 22'', N''กุญแจลม V 22 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 4''),
+        (N''EQ-MIX4-V23'', N''V 23'', N''กุญแจลม V 23 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 4''),
+        (N''EQ-MIX4-V24'', N''V 24'', N''กุญแจลม V 24 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 4''),
+        (N''EQ-MIX4-V26'', N''V 26'', N''กุญแจลม V 26 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 4''),
+        (N''EQ-MIX4-V27'', N''V 27'', N''กุญแจลม V 27 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 4''),
+        (N''EQ-MIX4-V28'', N''V 28'', N''กุญแจลม V 28 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 4''),
+        (N''EQ-MIX4-V29'', N''V 29'', N''กุญแจลม V 29 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 4''),
+        (N''EQ-MIX4-V30'', N''V 30'', N''กุญแจลม V 30 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 4''),
+        (N''EQ-MIX4-V31'', N''V 31'', N''กุญแจลม V 31 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 4''),
+        (N''EQ-MIX4-V32'', N''V 32'', N''กุญแจลม V 32 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 4''),
+        (N''EQ-MIX4-V97'', N''V 97'', N''กุญแจลม V 97 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 4''),
+        (N''EQ-MIX4-V99'', N''V 99'', N''กุญแจลม V 99 (สีเหลือง)'', N''กุญแจลม'', N''สีเหลือง'', N''Mix 4'');
+
+    INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+    SELECT k.id, k.code, k.name, k.category, k.color, N''PD1 Mix / Mix 4'', N''AVAILABLE'', k.notes
+    FROM @mix4Keys k
+    WHERE NOT EXISTS (
+        SELECT 1 FROM dbo.LototoEquipment e
+        WHERE UPPER(REPLACE(LTRIM(RTRIM(e.lototo_code)), N'' '', N'''')) = UPPER(REPLACE(k.code, N'' '', N''''))
+    );
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix4Name AND name = N''Mix 4'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX4-1'', N''Mix 4'', @mix4Id, N''PD1'', N''PD1 Mix'', @mix4Name, N''เครื่องผสม Mix 4'', 1, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX4-1-M'', N''MCH-MIX4-1'', N''ช่างซ่อมบำรุง'', N''["E 29","E 41"]'', N''["V 30","V 27","V 31"]'', N''[]'', 1),
+            (N''MPM-MIX4-1-O'', N''MCH-MIX4-1'', N''พนักงานคุมเครื่อง'', N''["E 41"]'', N''["V 27","V 31"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix4Name AND name = N''Storage Tank (RM) Mix 4'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX4-2'', N''Storage Tank (RM) Mix 4'', @mix4Id, N''PD1'', N''PD1 Mix'', @mix4Name, N''Storage Tank (RM) Mix 4'', 2, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX4-2-M'', N''MCH-MIX4-2'', N''ช่างซ่อมบำรุง'', N''["E 29","E 34","E 35","E 36","E 37","E 38","E 39","E 40"]'', N''["V 30","V 21","V 22","V 23","V 24","V 26","V 28","V 29"]'', N''[]'', 1),
+            (N''MPM-MIX4-2-O'', N''MCH-MIX4-2'', N''พนักงานคุมเครื่อง'', N''["E 34","E 35","E 36","E 37","E 38","E 39","E 40"]'', N''["V 21","V 22","V 23","V 24","V 26","V 28","V 29"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix4Name AND name = N''Screw Feeder Mix 4'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX4-3'', N''Screw Feeder Mix 4'', @mix4Id, N''PD1'', N''PD1 Mix'', @mix4Name, N''Screw Feeder Mix 4'', 3, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX4-3-M'', N''MCH-MIX4-3'', N''ช่างซ่อมบำรุง'', N''["E 322 (Main Control DB DOODY LINE 5-9)","E 328"]'', N''[]'', N''[]'', 1),
+            (N''MPM-MIX4-3-O'', N''MCH-MIX4-3'', N''พนักงานคุมเครื่อง'', N''["E 328"]'', N''[]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix4Name AND name = N''เครื่อง C8 Mixer 4'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX4-4'', N''เครื่อง C8 Mixer 4'', @mix4Id, N''PD1'', N''PD1 Mix'', @mix4Name, N''เครื่อง C8 Mixer 4'', 4, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX4-4-M'', N''MCH-MIX4-4'', N''ช่างซ่อมบำรุง'', N''["E 29"]'', N''["V 30","V 99","V 32"]'', N''[]'', 1),
+            (N''MPM-MIX4-4-O'', N''MCH-MIX4-4'', N''พนักงานคุมเครื่อง'', N''[]'', N''["V 99","V 32"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix4Name AND name = N''Dust Collector Mixer 4'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX4-5'', N''Dust Collector Mixer 4'', @mix4Id, N''PD1'', N''PD1 Mix'', @mix4Name, N''Dust Collector Mixer 4'', 5, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX4-5-M'', N''MCH-MIX4-5'', N''ช่างซ่อมบำรุง'', N''["E 29"]'', N''["V 30","V 97"]'', N''[]'', 1),
+            (N''MPM-MIX4-5-O'', N''MCH-MIX4-5'', N''พนักงานคุมเครื่อง'', N''[]'', N''["V 97"]'', N''[]'', 2);
+    END;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Machines WHERE work_area_group = N''PD1 Mix'' AND work_area_sub = @mix4Name AND name = N''Dust Collector Rework Station'')
+    BEGIN
+        INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+        VALUES (N''MCH-MIX4-6'', N''Dust Collector Rework Station'', @mix4Id, N''PD1'', N''PD1 Mix'', @mix4Name, N''Dust Collector Rework Station - Mix 4'', 6, N''System'');
+        INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order) VALUES
+            (N''MPM-MIX4-6-M'', N''MCH-MIX4-6'', N''ช่างซ่อมบำรุง'', N''["E 116"]'', N''[]'', N''[]'', 1),
+            (N''MPM-MIX4-6-O'', N''MCH-MIX4-6'', N''พนักงานคุมเครื่อง'', N''["E 116"]'', N''[]'', N''[]'', 2);
+    END;
+
+    INSERT INTO dbo.SchemaMigrations (migration_key)
+    VALUES (N''20261225_seed_mix_4_machines'');
+END;
+');

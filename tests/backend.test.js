@@ -2110,18 +2110,18 @@ test('Azure Free Plan mode: LocalDatabaseService + LocalPhotoStorageService pers
   const adminToken = setupRes.data.token;
   const adminId = setupRes.data.user.id;
 
-  // 3. Verify auto-seeded Line Ice (4 machines) + Line 1 (6 machines) = 10 machines & 27 keys
+  // 3. Verify auto-seeded PD1 Pack (Line Ice 4 + Line 1 6) + PD1 Mix (Mix Ice 10 + Mix 1-2 8 + Mix 3 5 + Mix 4 6) = 39 machines & 134 keys
   const mchRes = await jsonFetch(`${baseUrl}/api/machines`, {
     headers: { Authorization: `Bearer ${adminToken}` }
   });
   assert.equal(mchRes.status, 200);
-  assert.equal(mchRes.data.machines.length, 10);
+  assert.equal(mchRes.data.machines.length, 39);
 
   const eqRes = await jsonFetch(`${baseUrl}/api/equipment`, {
     headers: { Authorization: `Bearer ${adminToken}` }
   });
   assert.equal(eqRes.status, 200);
-  assert.equal(eqRes.data.equipment.length, 27);
+  assert.equal(eqRes.data.equipment.length, 134);
 
   // 4. Create multi-key request with local photo upload (Line 1 Doody: electric + pneumatic keys)
   const doody = mchRes.data.machines.find(m => m.name === 'Doody Line 1');
@@ -2166,7 +2166,7 @@ test('Azure Free Plan mode: LocalDatabaseService + LocalPhotoStorageService pers
   assert.equal(backupRes.status, 200);
   assert.equal(backupRes.data.users.length, 1);
   assert.equal(backupRes.data.users[0].password_hash, undefined);
-  assert.equal(backupRes.data.machines.length, 10);
+  assert.equal(backupRes.data.machines.length, 39);
   assert.equal(backupRes.data.requests.length, 1);
 
   // 7. Verify data survives cold restart (fresh LocalDatabaseService instance reading same tmpDir)
@@ -2255,10 +2255,22 @@ test('Single-call /api/auth/init, /api/bootstrap, and enriched mutation payloads
   assert.equal(adminBoot.data.success, true);
   assert.equal(adminBoot.data.user.role, 'ADMIN');
   assert.equal(adminBoot.data.users.length, 2);
-  assert.equal(adminBoot.data.machines.length, 10);
-  assert.equal(adminBoot.data.equipment.length, 27);
+  assert.equal(adminBoot.data.machines.length, 39);
+  assert.equal(adminBoot.data.equipment.length, 134);
   assert.ok(Array.isArray(adminBoot.data.workAreas) && adminBoot.data.workAreas.length > 0);
   assert.ok(Array.isArray(adminBoot.data.hierarchy) && adminBoot.data.hierarchy.length === 2);
+  const pd1MixGroup = adminBoot.data.hierarchy[0].groups.find(g => g.code === 'PD1 Mix');
+  assert.ok(pd1MixGroup);
+  assert.deepEqual(pd1MixGroup.sub_areas.map(s => s.name), ['Mix Ice', 'Mix 1-2', 'Mix 3', 'Mix 4']);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_group === 'PD1 Mix').length, 29);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'Mix Ice').length, 10);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'Mix 1-2').length, 8);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'Mix 3').length, 5);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'Mix 4').length, 6);
+  const weightingHopper = adminBoot.data.machines.find(m => m.name === 'ชุดชั่งน้ำหนัก (Weighting Hopper)');
+  assert.ok(weightingHopper);
+  assert.deepEqual(weightingHopper.position_mappings[0].electric_keys, []);
+  assert.deepEqual(weightingHopper.position_mappings[0].pneumatic_keys, ['V 37', 'V 87']);
   assert.ok(Array.isArray(adminBoot.data.checklistItems) && adminBoot.data.checklistItems.length > 0);
   assert.ok(adminBoot.data.serverStatus && adminBoot.data.serverStatus.storageStats);
 
@@ -2269,7 +2281,7 @@ test('Single-call /api/auth/init, /api/bootstrap, and enriched mutation payloads
   assert.equal(opBoot.status, 200);
   assert.equal(opBoot.data.user.role, 'OPERATOR');
   assert.deepEqual(opBoot.data.users, []);
-  assert.equal(opBoot.data.machines.length, 10);
+  assert.equal(opBoot.data.machines.length, 39);
 
   // 6. Machine create & update return createdEquipment for newly registered keys
   const lineIceArea = adminBoot.data.workAreas.find(w => w.sub_group === 'PD1 Pack' && w.name.toUpperCase() === 'LINE ICE');

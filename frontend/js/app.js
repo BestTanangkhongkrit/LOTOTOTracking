@@ -59,6 +59,16 @@ function extractBaseKeyCode(rawLabel) {
     .replace(/^([A-Z])\s*(\d+)$/, '$1 $2');
 }
 
+function extractKeyLabelNote(rawLabel) {
+  const text = String(rawLabel || '');
+  const openIdx = text.indexOf('(');
+  const closeIdx = text.lastIndexOf(')');
+  if (openIdx >= 0 && closeIdx > openIdx + 1) {
+    return text.slice(openIdx + 1, closeIdx).trim();
+  }
+  return '';
+}
+
 function splitKeyInputList(rawText) {
   return String(rawText || '')
     .split(/[\n,]+/)
@@ -155,12 +165,12 @@ function getWorkAreaSubRank(area) {
   const normalized = name.replace(/[\s_-]+/g, ' ').trim().toUpperCase();
 
   if (mainArea === 'PD1' || !mainArea) {
-    if (/^LINE\s*ICE$/.test(normalized)) {
+    if (/^(LINE|MIX)\s*ICE$/.test(normalized)) {
       return { bucket: 0, num: 0 };
     }
-    const lineMatch = normalized.match(/^LINE\s*(\d+)$/);
+    const lineMatch = normalized.match(/^(LINE|MIX)\s*(\d+)(?:\s+\d+)?$/);
     if (lineMatch) {
-      return { bucket: 1, num: parseInt(lineMatch[1], 10) };
+      return { bucket: 1, num: parseInt(lineMatch[2], 10) };
     }
   }
   return { bucket: 2, num: 0 };
@@ -399,7 +409,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await App.init();
 });
 
-const APP_CACHE_STORAGE_KEY = 'lototo_app_cache_v1';
+const APP_CACHE_STORAGE_KEY = 'lototo_app_cache_v2';
 
 const App = {
   currentUser: null,
@@ -3323,7 +3333,7 @@ const App = {
     const renderKeyCard = (item) => {
       const isChecked = selectedCodesSet.has(extractBaseKeyCode(item.code));
       const isElectric = item.key_type === 'ELECTRIC';
-      const hasMainPower = /\(Main Power\)/i.test(item.label);
+      const keyNote = extractKeyLabelNote(item.label);
       const accentBorder = !item.available
         ? 'border-rose-200 bg-rose-50/40 opacity-75 cursor-not-allowed'
         : isChecked
@@ -3349,7 +3359,7 @@ const App = {
             <span class="w-2.5 h-2.5 rounded-full shrink-0 ${isElectric ? 'bg-sky-500' : 'bg-amber-400 border border-amber-500'}"></span>
             <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
               <span class="font-mono font-extrabold text-xs md:text-sm text-slate-900">${escapeHtml(item.code)}</span>
-              ${hasMainPower ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200">Main Power</span>' : ''}
+              ${keyNote ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200">${escapeHtml(keyNote)}</span>` : ''}
             </div>
           </div>
           <div class="shrink-0">${statusBadge}</div>
