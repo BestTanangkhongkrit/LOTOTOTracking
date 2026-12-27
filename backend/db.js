@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const sql = require('mssql');
 const bcrypt = require('bcryptjs');
+const { PACK_EXTENSION_SEEDS, normalizeSeedCodeCompact } = require('./pack_seed_data');
 
 function parseEnergyTypes(rawValue) {
   if (Array.isArray(rawValue)) return rawValue;
@@ -313,6 +314,141 @@ class DatabaseService {
     const schemaPath = path.join(__dirname, 'database', 'schema.sql');
     const ddl = fs.readFileSync(schemaPath, 'utf8');
     await pool.request().batch(ddl);
+    await this.seedPackExtensionLines(pool);
+  }
+
+  async seedPackExtensionLines(pool) {
+    for (const seed of PACK_EXTENSION_SEEDS) {
+      const migCheck = await pool
+        .request()
+        .input('migrationKey', sql.NVarChar(100), seed.migrationKey)
+        .query('SELECT 1 AS applied FROM dbo.SchemaMigrations WHERE migration_key = @migrationKey');
+      if (migCheck.recordset.length > 0) continue;
+
+      const mainArea = seed.subGroup.startsWith('PD2') ? 'PD2' : 'PD1';
+      const areaRes = await pool
+        .request()
+        .input('subGroup', sql.NVarChar(50), seed.subGroup)
+        .input('compactKey', sql.NVarChar(120), seed.compactKey)
+        .query(`
+          SELECT TOP 1 id, name
+          FROM dbo.WorkAreas
+          WHERE sub_group = @subGroup
+            AND UPPER(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(name)), N' ', N''), N'-', N''), N'_', N'')) = @compactKey
+        `);
+
+      let areaId = areaRes.recordset[0]?.id || null;
+      let areaName = areaRes.recordset[0]?.name || seed.defaultName;
+
+      if (!areaId) {
+        areaId = seed.defaultId;
+        areaName = seed.defaultName;
+        await pool
+          .request()
+          .input('id', sql.NVarChar(50), areaId)
+          .input('mainArea', sql.NVarChar(20), mainArea)
+          .input('subGroup', sql.NVarChar(50), seed.subGroup)
+          .input('name', sql.NVarChar(120), areaName)
+          .input('description', sql.NVarChar(255), seed.areaDesc)
+          .query(`
+            INSERT INTO dbo.WorkAreas (id, main_area, sub_group, name, description, created_by_name)
+            VALUES (@id, @mainArea, @subGroup, @name, @description, N'System')
+          `);
+      }
+
+      for (const k of seed.keys || []) {
+        const compactCode = normalizeSeedCodeCompact(k.lototo_code);
+        const eqCheck = await pool
+          .request()
+          .input('compactCode', sql.NVarChar(50), compactCode)
+          .query(`
+            SELECT 1 AS found
+            FROM dbo.LototoEquipment
+            WHERE UPPER(REPLACE(LTRIM(RTRIM(lototo_code)), N' ', N'')) = @compactCode
+          `);
+        if (eqCheck.recordset.length === 0) {
+          await pool
+            .request()
+            .input('id', sql.NVarChar(50), k.id)
+            .input('lototoCode', sql.NVarChar(50), k.lototo_code)
+            .input('name', sql.NVarChar(150), k.name)
+            .input('category', sql.NVarChar(50), k.category)
+            .input('color', sql.NVarChar(30), k.color)
+            .input('storageLocation', sql.NVarChar(100), k.storage_location)
+            .input('notes', sql.NVarChar(255), k.notes || null)
+            .query(`
+              INSERT INTO dbo.LototoEquipment (id, lototo_code, name, category, color, storage_location, equipment_status, notes)
+              VALUES (@id, @lototoCode, @name, @category, @color, @storageLocation, N'AVAILABLE', @notes)
+            `);
+        }
+      }
+
+      for (const m of seed.machines || []) {
+        const mchCheck = await pool
+          .request()
+          .input('subGroup', sql.NVarChar(50), seed.subGroup)
+          .input('areaSub', sql.NVarChar(120), areaName)
+          .input('name', sql.NVarChar(150), m.name)
+          .query(`
+            SELECT 1 AS found
+            FROM dbo.Machines
+            WHERE work_area_group = @subGroup
+              AND work_area_sub = @areaSub
+              AND LOWER(LTRIM(RTRIM(name))) = LOWER(LTRIM(RTRIM(@name)))
+          `);
+        if (mchCheck.recordset.length === 0) {
+          await pool
+            .request()
+            .input('id', sql.NVarChar(50), m.id)
+            .input('name', sql.NVarChar(150), m.name)
+            .input('workAreaId', sql.NVarChar(50), areaId)
+            .input('mainArea', sql.NVarChar(20), mainArea)
+            .input('subGroup', sql.NVarChar(50), seed.subGroup)
+            .input('areaSub', sql.NVarChar(120), areaName)
+            .input('description', sql.NVarChar(255), m.description || null)
+            .input('sortOrder', sql.Int, m.sort_order || 0)
+            .query(`
+              INSERT INTO dbo.Machines (id, name, work_area_id, work_area_main, work_area_group, work_area_sub, description, sort_order, created_by_name)
+              VALUES (@id, @name, @workAreaId, @mainArea, @subGroup, @areaSub, @description, @sortOrder, N'System')
+            `);
+
+          for (const pm of m.position_mappings || []) {
+            await pool
+              .request()
+              .input('id', sql.NVarChar(50), pm.id)
+              .input('machineId', sql.NVarChar(50), m.id)
+              .input('positionName', sql.NVarChar(100), pm.position_name)
+              .input('electricKeys', sql.NVarChar(sql.MAX), JSON.stringify(pm.electric_keys || []))
+              .input('pneumaticKeys', sql.NVarChar(sql.MAX), JSON.stringify(pm.pneumatic_keys || []))
+              .input('accessories', sql.NVarChar(500), JSON.stringify(pm.accessories || []))
+              .input('sortOrder', sql.Int, pm.sort_order || 0)
+              .query(`
+                INSERT INTO dbo.MachinePositionMappings (id, machine_id, position_name, electric_keys, pneumatic_keys, accessories, sort_order)
+                VALUES (@id, @machineId, @positionName, @electricKeys, @pneumaticKeys, @accessories, @sortOrder)
+              `);
+          }
+        }
+      }
+
+      for (const patch of seed.labelPatches || []) {
+        await pool
+          .request()
+          .input('mappingId', sql.NVarChar(50), patch.mappingId)
+          .input('machineId', sql.NVarChar(50), patch.machineId)
+          .input('oldKeys', sql.NVarChar(sql.MAX), JSON.stringify(patch.oldElectricKeys || []))
+          .input('newKeys', sql.NVarChar(sql.MAX), JSON.stringify(patch.newElectricKeys || []))
+          .query(`
+            UPDATE dbo.MachinePositionMappings
+            SET electric_keys = @newKeys, updated_at = SYSUTCDATETIME()
+            WHERE id = @mappingId AND machine_id = @machineId AND electric_keys = @oldKeys
+          `);
+      }
+
+      await pool
+        .request()
+        .input('migrationKey', sql.NVarChar(100), seed.migrationKey)
+        .query('INSERT INTO dbo.SchemaMigrations (migration_key) VALUES (@migrationKey)');
+    }
   }
 
   async bootstrapAdminIfEmpty(bootstrapConfig) {

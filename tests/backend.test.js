@@ -2110,18 +2110,18 @@ test('Azure Free Plan mode: LocalDatabaseService + LocalPhotoStorageService pers
   const adminToken = setupRes.data.token;
   const adminId = setupRes.data.user.id;
 
-  // 3. Verify auto-seeded PD1 Pack (Line Ice 4 + Line 1 6) + PD1 Mix (Mix Ice 10 + Mix 1-2 8 + Mix 3 5 + Mix 4 6) = 39 machines & 134 keys
+  // 3. Verify auto-seeded PD1 Pack (Line Ice + Line 1..10 = 80 machines) + PD1 Mix (29 machines) = 109 machines & 303 keys
   const mchRes = await jsonFetch(`${baseUrl}/api/machines`, {
     headers: { Authorization: `Bearer ${adminToken}` }
   });
   assert.equal(mchRes.status, 200);
-  assert.equal(mchRes.data.machines.length, 39);
+  assert.equal(mchRes.data.machines.length, 109);
 
   const eqRes = await jsonFetch(`${baseUrl}/api/equipment`, {
     headers: { Authorization: `Bearer ${adminToken}` }
   });
   assert.equal(eqRes.status, 200);
-  assert.equal(eqRes.data.equipment.length, 134);
+  assert.equal(eqRes.data.equipment.length, 303);
 
   // 4. Create multi-key request with local photo upload (Line 1 Doody: electric + pneumatic keys)
   const doody = mchRes.data.machines.find(m => m.name === 'Doody Line 1');
@@ -2166,7 +2166,7 @@ test('Azure Free Plan mode: LocalDatabaseService + LocalPhotoStorageService pers
   assert.equal(backupRes.status, 200);
   assert.equal(backupRes.data.users.length, 1);
   assert.equal(backupRes.data.users[0].password_hash, undefined);
-  assert.equal(backupRes.data.machines.length, 39);
+  assert.equal(backupRes.data.machines.length, 109);
   assert.equal(backupRes.data.requests.length, 1);
 
   // 7. Verify data survives cold restart (fresh LocalDatabaseService instance reading same tmpDir)
@@ -2255,10 +2255,31 @@ test('Single-call /api/auth/init, /api/bootstrap, and enriched mutation payloads
   assert.equal(adminBoot.data.success, true);
   assert.equal(adminBoot.data.user.role, 'ADMIN');
   assert.equal(adminBoot.data.users.length, 2);
-  assert.equal(adminBoot.data.machines.length, 39);
-  assert.equal(adminBoot.data.equipment.length, 134);
+  assert.equal(adminBoot.data.machines.length, 109);
+  assert.equal(adminBoot.data.equipment.length, 303);
   assert.ok(Array.isArray(adminBoot.data.workAreas) && adminBoot.data.workAreas.length > 0);
   assert.ok(Array.isArray(adminBoot.data.hierarchy) && adminBoot.data.hierarchy.length === 2);
+  const pd1PackGroup = adminBoot.data.hierarchy[0].groups.find(g => g.code === 'PD1 Pack');
+  assert.ok(pd1PackGroup);
+  assert.deepEqual(
+    pd1PackGroup.sub_areas.map(s => s.name),
+    ['LINE ICE', 'LINE 1', 'LINE 2', 'LINE 3', 'LINE 4', 'LINE 5', 'LINE 6', 'LINE 7', 'LINE 8', 'LINE 9', 'LINE 10', 'ท้ายไลน์ 1']
+  );
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_group === 'PD1 Pack').length, 80);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'LINE ICE').length, 8);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'LINE 1').length, 6);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'LINE 2').length, 8);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'LINE 3').length, 8);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'LINE 4').length, 8);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'LINE 5').length, 8);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'LINE 6').length, 8);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'LINE 7').length, 8);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'LINE 8').length, 6);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'LINE 9').length, 6);
+  assert.equal(adminBoot.data.machines.filter(m => m.work_area_sub === 'LINE 10').length, 6);
+  const overheadIce = adminBoot.data.machines.find(m => m.id === 'MCH-LINEICE-3');
+  assert.ok(overheadIce);
+  assert.equal(overheadIce.position_mappings[0].electric_keys[0], 'E 295 (Main Conveyor Line Ice)');
   const pd1MixGroup = adminBoot.data.hierarchy[0].groups.find(g => g.code === 'PD1 Mix');
   assert.ok(pd1MixGroup);
   assert.deepEqual(pd1MixGroup.sub_areas.map(s => s.name), ['Mix Ice', 'Mix 1-2', 'Mix 3', 'Mix 4']);
@@ -2281,7 +2302,7 @@ test('Single-call /api/auth/init, /api/bootstrap, and enriched mutation payloads
   assert.equal(opBoot.status, 200);
   assert.equal(opBoot.data.user.role, 'OPERATOR');
   assert.deepEqual(opBoot.data.users, []);
-  assert.equal(opBoot.data.machines.length, 39);
+  assert.equal(opBoot.data.machines.length, 109);
 
   // 6. Machine create & update return createdEquipment for newly registered keys
   const lineIceArea = adminBoot.data.workAreas.find(w => w.sub_group === 'PD1 Pack' && w.name.toUpperCase() === 'LINE ICE');

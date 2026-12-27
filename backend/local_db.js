@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
+const { PACK_EXTENSION_SEEDS } = require('./pack_seed_data');
 
 const DEFAULT_POSITIONS = [
   { id: 'POS-DEFAULT-1', name: 'ช่างซ่อมบำรุง', created_by: null, created_by_name: 'System' },
@@ -733,7 +734,7 @@ class LocalDatabaseService {
         markMigration('20261217_move_tail_line_to_pack_subareas');
       }
 
-      const seedAreaMachines = (migrationKey, subGroup, compactKey, defaultId, defaultName, areaDesc, keys, machines) => {
+      const seedAreaMachines = (migrationKey, subGroup, compactKey, defaultId, defaultName, areaDesc, keys, machines, labelPatches = []) => {
         if (hasMigration(migrationKey)) return;
 
         const mainArea = subGroup.startsWith('PD2') ? 'PD2' : 'PD1';
@@ -803,6 +804,18 @@ class LocalDatabaseService {
               created_at: now,
               updated_at: now
             });
+            dirty = true;
+          }
+        }
+
+        for (const patch of labelPatches || []) {
+          const machine = this.state.machines.find(m => m.id === patch.machineId);
+          if (!machine || !Array.isArray(machine.position_mappings)) continue;
+          const mapping = machine.position_mappings.find(pm => pm.id === patch.mappingId);
+          if (!mapping) continue;
+          if (JSON.stringify(mapping.electric_keys || []) === JSON.stringify(patch.oldElectricKeys || [])) {
+            mapping.electric_keys = [...patch.newElectricKeys];
+            mapping.updated_at = now;
             dirty = true;
           }
         }
@@ -881,6 +894,21 @@ class LocalDatabaseService {
         MIX_4_KEYS,
         MIX_4_MACHINES
       );
+
+      // 11. Seed full PD1 Pack lines (Line Ice extras + Line 1 label updates + Line 2 through Line 10)
+      for (const seed of PACK_EXTENSION_SEEDS) {
+        seedAreaMachines(
+          seed.migrationKey,
+          seed.subGroup,
+          seed.compactKey,
+          seed.defaultId,
+          seed.defaultName,
+          seed.areaDesc,
+          seed.keys || [],
+          seed.machines || [],
+          seed.labelPatches || []
+        );
+      }
 
       if (dirty) {
         await this.persistState();

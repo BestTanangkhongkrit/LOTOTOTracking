@@ -409,7 +409,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await App.init();
 });
 
-const APP_CACHE_STORAGE_KEY = 'lototo_app_cache_v2';
+const APP_CACHE_STORAGE_KEY = 'lototo_app_cache_v3';
 
 const App = {
   currentUser: null,
