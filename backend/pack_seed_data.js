@@ -451,7 +451,7 @@ const LINE_7_MACHINES = [
     name: 'Vertical Lift Line 7',
     description: 'เครื่องลิฟต์ลำเลียงแนวตั้ง Line 7',
     sort_order: 3,
-    position_mappings: buildDualMappings('MPM-LINE7-3', ['E 247 (Main Power)', 'E 240', 'E 241', 'E 42'], [], ['E 240', 'E 241', 'E 242'], [])
+    position_mappings: buildDualMappings('MPM-LINE7-3', ['E 247 (Main Power)', 'E 240', 'E 241', 'E 242'], [], ['E 240', 'E 241', 'E 242'], [])
   },
   {
     id: 'MCH-LINE7-4',
@@ -621,7 +621,7 @@ const LINE_10_MACHINES = [
     name: 'Weight checker Line 10',
     description: 'เครื่องตรวจสอบน้ำหนัก Line 10',
     sort_order: 6,
-    position_mappings: buildDualMappings('MPM-LINE10-6', ['E 271 (Main Power)', 'E 282', 'E 68'], [], ['E 282', 'E 268'], [])
+    position_mappings: buildDualMappings('MPM-LINE10-6', ['E 271 (Main Power)', 'E 282', 'E 268'], [], ['E 282', 'E 268'], [])
   }
 ];
 
@@ -757,6 +757,30 @@ const PACK_EXTENSION_SEEDS = [
     areaDesc: 'สายการผลิต Line 10 ในกลุ่มงาน PD1 Pack',
     keys: deriveSeedKeysFromMachines('LINE10', 'PD1 Pack / LINE 10', 'Line 10', LINE_10_MACHINES),
     machines: LINE_10_MACHINES
+  },
+  {
+    migrationKey: '20261227_fix_line7_line10_key_codes',
+    subGroup: 'PD1 Pack',
+    compactKey: 'LINE10',
+    defaultId: 'WA-DEFAULT-LINE-10',
+    defaultName: 'LINE 10',
+    areaDesc: 'สายการผลิต Line 10 ในกลุ่มงาน PD1 Pack',
+    keys: [],
+    machines: [],
+    labelPatches: [
+      {
+        machineId: 'MCH-LINE7-3',
+        mappingId: 'MPM-LINE7-3-M',
+        oldElectricKeys: ['E 247 (Main Power)', 'E 240', 'E 241', 'E 42'],
+        newElectricKeys: ['E 247 (Main Power)', 'E 240', 'E 241', 'E 242']
+      },
+      {
+        machineId: 'MCH-LINE10-6',
+        mappingId: 'MPM-LINE10-6-M',
+        oldElectricKeys: ['E 271 (Main Power)', 'E 282', 'E 68'],
+        newElectricKeys: ['E 271 (Main Power)', 'E 282', 'E 268']
+      }
+    ]
   }
 ];
 

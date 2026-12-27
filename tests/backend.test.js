@@ -2280,6 +2280,12 @@ test('Single-call /api/auth/init, /api/bootstrap, and enriched mutation payloads
   const overheadIce = adminBoot.data.machines.find(m => m.id === 'MCH-LINEICE-3');
   assert.ok(overheadIce);
   assert.equal(overheadIce.position_mappings[0].electric_keys[0], 'E 295 (Main Conveyor Line Ice)');
+  const vLift7 = adminBoot.data.machines.find(m => m.id === 'MCH-LINE7-3');
+  assert.ok(vLift7);
+  assert.deepEqual(vLift7.position_mappings[0].electric_keys, ['E 247 (Main Power)', 'E 240', 'E 241', 'E 242']);
+  const wc10 = adminBoot.data.machines.find(m => m.id === 'MCH-LINE10-6');
+  assert.ok(wc10);
+  assert.deepEqual(wc10.position_mappings[0].electric_keys, ['E 271 (Main Power)', 'E 282', 'E 268']);
   const pd1MixGroup = adminBoot.data.hierarchy[0].groups.find(g => g.code === 'PD1 Mix');
   assert.ok(pd1MixGroup);
   assert.deepEqual(pd1MixGroup.sub_areas.map(s => s.name), ['Mix Ice', 'Mix 1-2', 'Mix 3', 'Mix 4']);
