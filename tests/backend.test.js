@@ -2189,7 +2189,9 @@ test('Azure Free Plan mode: LocalDatabaseService + LocalPhotoStorageService pers
 
 test('Single-call /api/auth/init, /api/bootstrap, and enriched mutation payloads eliminate automatic polling/refetching', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lototo-bootstrap-test-'));
-  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  t.after(() => {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {}
+  });
 
   const localDb = new LocalDatabaseService(tmpDir);
   await localDb.ensureSchema();
@@ -2384,8 +2386,8 @@ test('Single-call /api/auth/init, /api/bootstrap, and enriched mutation payloads
     body: {
       request_id: reqId,
       action: 'RETURN',
-      comment: 'Returned OK',
-      signature_data: 'data:image/png;base64,iVBORw0KGgo=',
+      approver_comment: 'Returned OK',
+      return_signature: 'data:image/png;base64,iVBORw0KGgo=',
       checklist: adminBoot.data.checklistItems.map(item => ({ id: item.id, label: item.label, checked: true }))
     }
   });
