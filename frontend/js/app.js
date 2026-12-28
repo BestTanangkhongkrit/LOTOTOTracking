@@ -410,6 +410,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 const APP_CACHE_STORAGE_KEY = 'lototo_app_cache_v4';
+const BORROW_RECORDER_POSITIONS = ['Lead', 'Shift Lead'];
 
 const App = {
   currentUser: null,
@@ -913,7 +914,6 @@ const App = {
 
   syncAllPositionSelects(preferValue = null, targetSelectId = null) {
     const selectConfigs = [
-      { id: 'reqPosition', placeholder: '-- เลือกตำแหน่ง --', fallback: true },
       { id: 'newUserPosition', placeholder: '-- เลือกตำแหน่ง --', fallback: false },
       { id: 'editUserPosition', placeholder: '-- เลือกตำแหน่ง --', fallback: true },
       { id: 'regPosition', placeholder: '-- เลือกตำแหน่ง --', fallback: false }
@@ -1065,10 +1065,10 @@ const App = {
     this.saveLocalCache();
 
     const updatedName = res.position ? res.position.name : newName;
-    ['reqPosition', 'newUserPosition', 'editUserPosition', 'regPosition'].forEach(selId => {
+    ['newUserPosition', 'editUserPosition', 'regPosition'].forEach(selId => {
       const sel = document.getElementById(selId);
       if (sel && sel.tagName === 'SELECT' && oldName && sel.value === oldName) {
-        sel.innerHTML = this.buildPositionOptionsHtml(updatedName, '-- เลือกตำแหน่ง --', selId === 'reqPosition' || selId === 'editUserPosition');
+        sel.innerHTML = this.buildPositionOptionsHtml(updatedName, '-- เลือกตำแหน่ง --', selId === 'editUserPosition');
       }
     });
     this.syncAllPositionSelects(null, targetSelectId || null);
@@ -2588,9 +2588,9 @@ const App = {
 
     const admin = this.isAdmin();
 
-    const authorizerOptions = this.approvers || [];
-    const defaultAuthorizer = authorizerOptions.find(u => u.id === this.currentUser.id) || authorizerOptions[0] || null;
-    const needsAuthorizerPassword = defaultAuthorizer ? defaultAuthorizer.id !== this.currentUser.id : true;
+    const matchedRecorderPos = BORROW_RECORDER_POSITIONS.find(
+      p => this.currentUser.position && p.toLowerCase() === String(this.currentUser.position).trim().toLowerCase()
+    ) || '';
 
     const matchedUserRespArea = (this.responsibleAreas || []).find(
       a => this.currentUser.responsible_area && a.name.toLowerCase() === String(this.currentUser.responsible_area).trim().toLowerCase()
@@ -2609,18 +2609,14 @@ const App = {
         </div>
 
         <form id="lototoRequestForm" class="space-y-6" onsubmit="App.handleRequestSubmit(event)">
-          <!-- หัวข้อที่ 1: ข้อมูลผู้ใช้งาน -->
+          <!-- หัวข้อที่ 1: ข้อมูลผู้ใช้งาน (Lead / Shift Lead ผู้กรอกข้อมูล) -->
           <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
             <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div class="flex items-center gap-2">
                 <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">1</span>
                 <h2 class="font-bold text-slate-800 text-sm md:text-base">ข้อมูลผู้ใช้งาน</h2>
               </div>
-              ${admin ? `
-                <button type="button" onclick="App.showManagePositionsModal('reqPosition')" class="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition shrink-0">
-                  ⚙️ เพิ่ม/แก้ไข/ลบตำแหน่ง
-                </button>
-              ` : ''}
+              <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">ผู้บันทึก / ผู้อนุญาต (Lead / Shift Lead)</span>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -2632,7 +2628,8 @@ const App = {
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">ตำแหน่งงาน <span class="text-red-500">*</span></label>
                 <select id="reqPosition" required onchange="App.handleRequestUserPositionChange(this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
-                  ${this.buildPositionOptionsHtml(this.currentUser.position, '-- เลือกตำแหน่งงาน --', true)}
+                  <option value="">-- เลือกตำแหน่งงาน --</option>
+                  ${BORROW_RECORDER_POSITIONS.map(pos => `<option value="${escapeHtml(pos)}" ${matchedRecorderPos === pos ? 'selected' : ''}>${escapeHtml(pos)}</option>`).join('')}
                 </select>
               </div>
 
@@ -2802,55 +2799,33 @@ const App = {
             </div>
           </div>
 
-          <!-- หัวข้อที่ 4: ลายมือชื่อผู้ขอยืม และผู้อนุญาต (บังคับ) -->
-          <div id="borrowerSignatureSection" class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+          <!-- หัวข้อที่ 4: ลายมือชื่อผู้อนุญาต (Lead / Shift Lead ผู้กรอกข้อมูล) -->
+          <div id="authorizerSignatureSection" class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div class="flex items-center gap-2">
                 <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center">4</span>
-                <h2 class="font-bold text-slate-800 text-sm md:text-base">ลายมือชื่อผู้ขอยืม และผู้อนุญาต <span class="text-red-500">(บังคับ)</span></h2>
+                <h2 class="font-bold text-slate-800 text-sm md:text-base">ลายมือชื่อผู้อนุญาต <span class="text-red-500">(บังคับ)</span></h2>
               </div>
-              <span class="text-[11px] font-semibold text-rose-600 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full">จำเป็นต้องลงนามทั้ง 2 ฝ่าย</span>
+              <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">ลงนามโดย Lead / Shift Lead ผู้กรอกข้อมูล</span>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div class="p-4 rounded-xl border border-amber-200 bg-amber-50/30 space-y-2.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-bold text-slate-800">✍️ ลายมือชื่อผู้ขอยืม <span class="text-red-500">*</span></span>
-                  <span id="borrowerSignStatus" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">ยังไม่ได้เซ็นชื่อ</span>
-                </div>
-                <div class="flex items-center justify-between text-xs text-slate-600">
-                  <span>ผู้ขอยืม: <strong id="borrowerSignNamePreview" class="text-slate-800">${escapeHtml(this.currentUser.name)}</strong></span>
-                  <button type="button" onclick="SignaturePadManager.clear('borrowerSignatureCanvas')" class="px-2.5 py-1 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition">
-                    🗑️ ล้างลายเซ็น
-                  </button>
-                </div>
-                <canvas id="borrowerSignatureCanvas" width="600" height="180" style="touch-action: none;" class="w-full h-36 bg-white rounded-xl border-2 border-dashed border-slate-300 hover:border-amber-400 cursor-crosshair transition"></canvas>
-                <p class="text-[11px] text-slate-500 text-center">บังคับลงลายมือชื่อผู้ขอยืมก่อนบันทึกในระบบ</p>
+            <div class="p-4 rounded-xl border border-emerald-200 bg-emerald-50/30 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-slate-800">✍️ ลายมือชื่อผู้อนุญาต (Lead / Shift Lead) <span class="text-red-500">*</span></span>
+                <span id="authorizerSignStatus" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">ยังไม่ได้เซ็นชื่อ</span>
               </div>
-
-              <div class="p-4 rounded-xl border border-emerald-200 bg-emerald-50/30 space-y-2.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-bold text-slate-800">✍️ ลายมือชื่อผู้อนุญาต <span class="text-red-500">*</span></span>
-                  <span id="authorizerSignStatus" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">ยังไม่ได้เซ็นชื่อ</span>
+              <div class="flex items-center justify-between gap-2 text-xs text-slate-600 flex-wrap">
+                <div>
+                  ผู้อนุญาต: <strong id="authorizerSignNamePreview" class="text-slate-800">${escapeHtml(this.currentUser.name)}</strong>
+                  <span id="authorizerSignPosPreview" class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">${escapeHtml(matchedRecorderPos || 'Lead / Shift Lead')}</span>
                 </div>
-                <div class="flex items-center justify-between gap-2 text-xs text-slate-600">
-                  <select id="reqAuthorizerId" required onchange="App.handleAuthorizerChange()" class="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                    ${authorizerOptions.length === 0
-                      ? '<option value="">-- ยังไม่มี Admin ผู้อนุมัติในระบบ --</option>'
-                      : authorizerOptions.map(u => `<option value="${escapeHtml(u.id)}" ${defaultAuthorizer && defaultAuthorizer.id === u.id ? 'selected' : ''}>${escapeHtml(u.name)} (${escapeHtml(u.position)})</option>`).join('')
-                    }
-                  </select>
-                  <button type="button" onclick="SignaturePadManager.clear('authorizerSignatureCanvas')" class="px-2.5 py-1 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition shrink-0">
-                    🗑️ ล้างลายเซ็น
-                  </button>
-                </div>
-                <canvas id="authorizerSignatureCanvas" width="600" height="180" style="touch-action: none;" class="w-full h-36 bg-white rounded-xl border-2 border-dashed border-slate-300 hover:border-emerald-400 cursor-crosshair transition"></canvas>
-                <input type="text" id="reqAuthorizerComment" placeholder="หมายเหตุผู้อนุญาต (ถ้ามี)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                <div id="reqAuthorizerPasswordWrap" class="${needsAuthorizerPassword && authorizerOptions.length > 0 ? '' : 'hidden'}">
-                  <input type="password" id="reqAuthorizerPassword" ${needsAuthorizerPassword && authorizerOptions.length > 0 ? 'required' : ''} placeholder="รหัสผ่านผู้อนุญาตเพื่อยืนยันการลงนาม *" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-emerald-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                </div>
-                <p class="text-[11px] text-slate-500 text-center">บังคับลงลายมือชื่อผู้อนุญาตก่อนบันทึกในระบบ</p>
+                <button type="button" onclick="SignaturePadManager.clear('authorizerSignatureCanvas')" class="px-2.5 py-1 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition shrink-0">
+                  🗑️ ล้างลายเซ็น
+                </button>
               </div>
+              <canvas id="authorizerSignatureCanvas" width="700" height="190" style="touch-action: none;" class="w-full h-40 bg-white rounded-xl border-2 border-dashed border-slate-300 hover:border-emerald-400 cursor-crosshair transition"></canvas>
+              <input type="text" id="reqAuthorizerComment" placeholder="หมายเหตุผู้อนุญาต (ถ้ามี)" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              <p class="text-[11px] text-slate-500 text-center">บังคับลงลายมือชื่อผู้อนุญาต (Lead / Shift Lead) ก่อนบันทึกในระบบ</p>
             </div>
           </div>
 
@@ -2866,12 +2841,11 @@ const App = {
       </div>
     `;
 
-    SignaturePadManager.init('borrowerSignatureCanvas', 'borrowerSignStatus');
     SignaturePadManager.init('authorizerSignatureCanvas', 'authorizerSignStatus');
     const reqNameInput = document.getElementById('reqName');
     if (reqNameInput) {
       reqNameInput.addEventListener('input', (ev) => {
-        const preview = document.getElementById('borrowerSignNamePreview');
+        const preview = document.getElementById('authorizerSignNamePreview');
         if (preview) preview.innerText = ev.target.value || '-';
       });
     }
@@ -3002,15 +2976,10 @@ const App = {
   },
 
   handleRequestUserPositionChange(posName) {
-    const machine = this.machines.find(m => m.id === this.requestSelectedMachineId);
-    if (!machine) return;
-    const match = (machine.position_mappings || []).find(
-      pm => pm.position_name.toLowerCase() === String(posName || '').trim().toLowerCase()
-    );
-    if (match) {
-      const posSel = document.getElementById('reqMachinePosition');
-      if (posSel) posSel.value = match.position_name;
-      this.handleRequestMachinePositionChange(match.position_name);
+    // Section 1 position (Lead / Shift Lead) is intentionally separate from Section 3 machine key position (ช่างซ่อมบำรุง / พนักงานคุมเครื่อง)
+    const posPreview = document.getElementById('authorizerSignPosPreview');
+    if (posPreview) {
+      posPreview.innerText = posName || 'Lead / Shift Lead';
     }
   },
 
@@ -3178,10 +3147,8 @@ const App = {
     }
 
     const mappings = Array.isArray(machine.position_mappings) ? machine.position_mappings : [];
-    const userPos = document.getElementById('reqPosition')?.value || '';
     const prevPos = this.requestSelectedMachinePosition;
     const autoPos = mappings.find(pm => prevPos && pm.position_name.toLowerCase() === prevPos.toLowerCase())?.position_name
-      || mappings.find(pm => userPos && pm.position_name.toLowerCase() === userPos.toLowerCase())?.position_name
       || '';
 
     if (posSel) {
@@ -3878,6 +3845,13 @@ const App = {
   async handleRequestSubmit(e) {
     e.preventDefault();
 
+    const selectedPosition = (document.getElementById('reqPosition')?.value || '').trim();
+    if (!selectedPosition) {
+      this.showToast('กรุณาเลือกตำแหน่งงาน (Lead หรือ Shift Lead) ก่อนบันทึก', 'info');
+      document.getElementById('reqPosition')?.focus();
+      return;
+    }
+
     const selectedRespArea = document.getElementById('reqArea')?.value || '';
     if (!selectedRespArea) {
       this.showToast('กรุณาเลือกพื้นที่รับผิดชอบก่อนบันทึก', 'info');
@@ -3898,29 +3872,9 @@ const App = {
       return;
     }
 
-    if (!SignaturePadManager.hasSignature('borrowerSignatureCanvas')) {
-      this.showToast('กรุณาลงลายมือชื่อผู้ขอยืมก่อนบันทึกในระบบ (บังคับ)', 'info');
-      document.getElementById('borrowerSignatureSection')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-
-    const authorizerId = document.getElementById('reqAuthorizerId')?.value || null;
-    if (!authorizerId) {
-      this.showToast('กรุณาเลือกผู้อนุญาตในระบบ (บังคับ)', 'info');
-      document.getElementById('borrowerSignatureSection')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-
     if (!SignaturePadManager.hasSignature('authorizerSignatureCanvas')) {
-      this.showToast('กรุณาลงลายมือชื่อผู้อนุญาตก่อนบันทึกในระบบ (บังคับ)', 'info');
-      document.getElementById('borrowerSignatureSection')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-
-    const approverPassword = document.getElementById('reqAuthorizerPassword')?.value || '';
-    if (authorizerId !== this.currentUser.id && !approverPassword) {
-      this.showToast('กรุณากรอกรหัสผ่านของผู้อนุญาตเพื่อยืนยันการลงนาม', 'info');
-      document.getElementById('reqAuthorizerPassword')?.focus();
+      this.showToast('กรุณาลงลายมือชื่อผู้อนุญาต (Lead / Shift Lead) ก่อนบันทึกในระบบ (บังคับ)', 'info');
+      document.getElementById('authorizerSignatureSection')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
 
@@ -3999,14 +3953,12 @@ const App = {
 
     try {
       const name = document.getElementById('reqName').value;
-      const position = document.getElementById('reqPosition').value;
+      const position = selectedPosition;
       const area = document.getElementById('reqArea').value;
       const desc = document.getElementById('reqWorkDesc').value;
 
-      const borrowerSignature = SignaturePadManager.getDataUrl('borrowerSignatureCanvas');
       const authorizerSignature = SignaturePadManager.getDataUrl('authorizerSignatureCanvas');
-      const authorizerUser = this.approvers.find(u => u.id === authorizerId) || null;
-      const authorizerComment = document.getElementById('reqAuthorizerComment')?.value || '';
+      const authorizerComment = (document.getElementById('reqAuthorizerComment')?.value || '').trim();
       const nowIso = new Date().toISOString();
 
       const payload = {
@@ -4028,12 +3980,11 @@ const App = {
         photo_name: this.selectedPhotoName,
         photo_mime_type: this.selectedPhotoMimeType,
         photo_base64: this.selectedPhotoBase64,
-        borrower_signature: borrowerSignature,
-        borrower_signed_at: nowIso,
+        borrower_signature: null,
+        borrower_signed_at: null,
         approval_status: 'APPROVED',
-        approver_id: authorizerUser ? authorizerUser.id : authorizerId,
-        approver_password: approverPassword || null,
-        approver_comment: authorizerComment || 'ลงนามอนุญาตยืมกุญแจพร้อมผู้ขอยืม',
+        approver_id: this.currentUser.id,
+        approver_comment: authorizerComment || `ลงนามอนุญาตโดย ${name} (${position})`,
         lender_signature: authorizerSignature,
         lender_signed_at: nowIso
       };
@@ -4991,22 +4942,22 @@ const App = {
 
                   <!-- Card Body: Borrow Evidence + Unlock & Return Key Checklist ONLY -->
                   <div class="p-4 md:p-5 space-y-4">
-                    <!-- Borrow Signatures, Photo & Legacy Pending Actions (No Borrow Checklist) -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                      <div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50/50 flex items-center justify-between gap-2">
-                        <div class="text-[11px] min-w-0">
-                          <div class="text-slate-500 font-semibold">✍️ ผู้เบิกกุญแจ</div>
-                          <div class="text-slate-800 font-bold truncate">${escapeHtml(req.name)}</div>
-                        </div>
-                        ${req.borrower_signature ? `
+                    <!-- Borrow Authorizer Signature, Photo & Legacy Pending Actions -->
+                    <div class="grid grid-cols-1 ${req.borrower_signature ? 'sm:grid-cols-2 lg:grid-cols-3' : 'sm:grid-cols-2'} gap-2.5">
+                      ${req.borrower_signature ? `
+                        <div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50/50 flex items-center justify-between gap-2">
+                          <div class="text-[11px] min-w-0">
+                            <div class="text-slate-500 font-semibold">✍️ ผู้เบิกกุญแจ</div>
+                            <div class="text-slate-800 font-bold truncate">${escapeHtml(req.name)}</div>
+                          </div>
                           <img src="${escapeHtml(req.borrower_signature)}" onclick="App.showSignatureModalByReqId('${escapeHtml(req.id)}', 'borrower')" class="h-8 w-16 object-contain bg-white rounded border border-slate-200 p-0.5 cursor-pointer hover:border-amber-400 shrink-0" title="คลิกเพื่อขยายลายเซ็น">
-                        ` : `<span class="text-[10px] text-slate-400 italic">ไม่มีลายเซ็น</span>`}
-                      </div>
+                        </div>
+                      ` : ''}
 
                       <div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50/50 flex items-center justify-between gap-2">
                         <div class="text-[11px] min-w-0">
-                          <div class="text-slate-500 font-semibold">✍️ ผู้อนุญาตจ่ายกุญแจ</div>
-                          <div class="text-slate-800 font-bold truncate">${escapeHtml(req.approver_name || 'รอลงนาม')}</div>
+                          <div class="text-slate-500 font-semibold">✍️ ผู้อนุญาตจ่ายกุญแจ ${req.position ? `(${escapeHtml(req.position)})` : ''}</div>
+                          <div class="text-slate-800 font-bold truncate">${escapeHtml(req.approver_name || req.name || 'รอลงนาม')}</div>
                           ${req.approved_at ? `<div class="text-[10px] text-slate-400">${new Date(req.approved_at).toLocaleString('th-TH')}</div>` : ''}
                         </div>
                         ${req.lender_signature ? `
@@ -6265,23 +6216,23 @@ const App = {
           ` : ''}
 
           <div class="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-2">
-            <div class="font-bold text-sm text-slate-800">หลักฐานการลงลายมือชื่อ (ผู้ขอยืม และ ผู้อนุญาต)</div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="bg-white p-2.5 rounded-xl border border-slate-200 space-y-1.5">
-                <div class="font-semibold text-slate-700">✍️ ลายมือชื่อผู้ขอยืม</div>
-                ${req.borrower_signature ? `
+            <div class="font-bold text-sm text-slate-800">${req.borrower_signature ? 'หลักฐานการลงลายมือชื่อ (ผู้ขอยืม และ ผู้อนุญาต)' : 'หลักฐานการลงลายมือชื่อผู้อนุญาต'}</div>
+            <div class="grid grid-cols-1 ${req.borrower_signature ? 'sm:grid-cols-2' : ''} gap-3">
+              ${req.borrower_signature ? `
+                <div class="bg-white p-2.5 rounded-xl border border-slate-200 space-y-1.5">
+                  <div class="font-semibold text-slate-700">✍️ ลายมือชื่อผู้ขอยืม</div>
                   <img src="${escapeHtml(req.borrower_signature)}" class="h-20 w-full object-contain bg-slate-50 rounded-lg border border-slate-100 p-1">
-                ` : `<div class="h-16 flex items-center justify-center text-slate-400 italic bg-slate-50 rounded-lg">ยังไม่มีลายเซ็น</div>`}
-                <div class="text-[11px] text-slate-600">ชื่อ: <strong>${escapeHtml(req.name)}</strong></div>
-                ${req.borrower_signed_at ? `<div class="text-[10px] text-slate-400">ลงนาม: ${new Date(req.borrower_signed_at).toLocaleString('th-TH')}</div>` : ''}
-              </div>
+                  <div class="text-[11px] text-slate-600">ชื่อ: <strong>${escapeHtml(req.name)}</strong></div>
+                  ${req.borrower_signed_at ? `<div class="text-[10px] text-slate-400">ลงนาม: ${new Date(req.borrower_signed_at).toLocaleString('th-TH')}</div>` : ''}
+                </div>
+              ` : ''}
 
               <div class="bg-white p-2.5 rounded-xl border border-slate-200 space-y-1.5">
-                <div class="font-semibold text-slate-700">✍️ ลายมือชื่อผู้อนุญาต</div>
+                <div class="font-semibold text-slate-700">✍️ ลายมือชื่อผู้อนุญาต ${req.position ? `(${escapeHtml(req.position)})` : ''}</div>
                 ${req.lender_signature ? `
                   <img src="${escapeHtml(req.lender_signature)}" class="h-20 w-full object-contain bg-slate-50 rounded-lg border border-slate-100 p-1">
                 ` : `<div class="h-16 flex items-center justify-center text-slate-400 italic bg-slate-50 rounded-lg">${req.approval_status === 'PENDING' ? 'รอหัวหน้างาน/เจ้าของพื้นที่ลงนาม' : 'ไม่มีลายเซ็น'}</div>`}
-                <div class="text-[11px] text-slate-600">ชื่อ: <strong>${escapeHtml(req.approver_name || '-')}</strong></div>
+                <div class="text-[11px] text-slate-600">ชื่อ: <strong>${escapeHtml(req.approver_name || req.name || '-')}</strong></div>
                 ${req.lender_signed_at ? `<div class="text-[10px] text-slate-400">ลงนาม: ${new Date(req.lender_signed_at).toLocaleString('th-TH')}</div>` : ''}
               </div>
             </div>

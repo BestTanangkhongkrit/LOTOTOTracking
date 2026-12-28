@@ -1951,10 +1951,12 @@ function createApp({ config, db, storage }) {
           message: 'วันเวลาสิ้นสุดต้องไม่น้อยกว่าวันเวลาที่ทำการยืม'
         });
       }
-      if (!borrowerSignature || !String(borrowerSignature).startsWith('data:image/')) {
+      const hasValidBorrowerSig = Boolean(borrowerSignature && String(borrowerSignature).startsWith('data:image/'));
+      const hasValidLenderSig = Boolean(body.lender_signature && String(body.lender_signature).startsWith('data:image/'));
+      if (!hasValidBorrowerSig && !hasValidLenderSig) {
         return res.status(400).json({
           success: false,
-          message: 'กรุณาลงลายมือชื่อผู้ขอยืมก่อนส่งคำขอ'
+          message: 'กรุณาลงลายมือชื่อผู้อนุญาตก่อนบันทึกในระบบ'
         });
       }
 
@@ -2055,35 +2057,41 @@ function createApp({ config, db, storage }) {
         workAreaLabel = linkedMachine.work_area_label || formatWorkAreaLabel(workAreaMain, workAreaGroup, workAreaSub);
       }
 
-      // Check on-site dual signature pre-approval
+      const requesterName = sanitizeText(body.name, 100) || req.user.name;
+      const requesterPosition = sanitizeText(body.position, 100) || req.user.position;
+      const requesterArea = sanitizeText(body.responsible_area, 100) || req.user.responsible_area || '-';
+
+      // Check on-site authorizer signature (Lead / Shift Lead recorder signs directly without password)
       let isPreApproved = false;
       let validAuthorizer = null;
       const wantsPreApprove = Boolean(body.lender_signature && body.approval_status === 'APPROVED');
 
       if (wantsPreApprove) {
-        if (!String(body.lender_signature).startsWith('data:image/')) {
+        if (!hasValidLenderSig) {
           return res.status(400).json({
             success: false,
             message: 'รูปแบบลายมือชื่อผู้อนุญาตไม่ถูกต้อง'
           });
         }
-        if (!body.approver_id) {
-          return res.status(400).json({
-            success: false,
-            message: 'กรุณาเลือกผู้อนุญาต (หัวหน้างาน / เจ้าของพื้นที่)'
-          });
-        }
 
-        validAuthorizer = await db.findUserById(body.approver_id, true);
-        if (!validAuthorizer || validAuthorizer.role !== 'ADMIN' || validAuthorizer.status !== 'ACTIVE') {
-          return res.status(403).json({
-            success: false,
-            message: 'ผู้อนุญาตที่เลือกไม่มีสิทธิ์ Admin หรือบัญชีถูกระงับ'
-          });
-        }
+        const requestedApproverId = sanitizeText(body.approver_id, 50) || req.user.id;
 
-        // Require cryptographic verification of the authorizer unless the logged-in ADMIN is signing as themselves
-        if (req.user.id !== validAuthorizer.id) {
+        if (requestedApproverId === req.user.id) {
+          // Lead / Shift Lead filling the form on their own device signs directly with no password prompt
+          validAuthorizer = {
+            id: req.user.id,
+            name: requesterName
+          };
+          isPreApproved = true;
+        } else {
+          // Naming a different user as authorizer still requires active ADMIN + password verification
+          validAuthorizer = await db.findUserById(requestedApproverId, true);
+          if (!validAuthorizer || validAuthorizer.role !== 'ADMIN' || validAuthorizer.status !== 'ACTIVE') {
+            return res.status(403).json({
+              success: false,
+              message: 'ผู้อนุญาตที่เลือกไม่มีสิทธิ์ Admin หรือบัญชีถูกระงับ'
+            });
+          }
           const approverPassword = String(body.approver_password || '');
           if (!approverPassword) {
             return res.status(403).json({
@@ -2098,8 +2106,8 @@ function createApp({ config, db, storage }) {
               message: 'รหัสผ่านยืนยันของผู้อนุมัติไม่ถูกต้อง'
             });
           }
+          isPreApproved = true;
         }
-        isPreApproved = true;
       }
 
       // Upload isolation photo to Microsoft Azure Blob Storage (required if photo provided)
@@ -2129,10 +2137,6 @@ function createApp({ config, db, storage }) {
       const nowIso = new Date().toISOString();
       const requestId = `REQ-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
       const reqNumber = `REQ-${nowIso.slice(0, 7).replace('-', '')}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-      const requesterName = sanitizeText(body.name, 100) || req.user.name;
-      const requesterPosition = sanitizeText(body.position, 100) || req.user.position;
-      const requesterArea = sanitizeText(body.responsible_area, 100) || req.user.responsible_area || '-';
 
       const historyEntries = [
         {
@@ -2187,13 +2191,13 @@ function createApp({ config, db, storage }) {
           isolation_photo_url: isolationPhotoUrl,
           azure_blob_container: azureContainer,
           azure_blob_blobname: azureBlobName,
-          borrower_signature: borrowerSignature,
-          borrower_signed_at: body.borrower_signed_at || nowIso,
+          borrower_signature: hasValidBorrowerSig ? borrowerSignature : null,
+          borrower_signed_at: hasValidBorrowerSig ? (body.borrower_signed_at || nowIso) : null,
           approval_status: isPreApproved ? 'APPROVED' : 'PENDING',
           approver_id: isPreApproved ? validAuthorizer.id : null,
           approver_name: isPreApproved ? validAuthorizer.name : null,
           approver_comment: isPreApproved
-            ? sanitizeText(body.approver_comment, 500) || 'ลงนามอนุญาตพร้อมผู้ขอยืม'
+            ? sanitizeText(body.approver_comment, 500) || `ลงนามอนุญาตโดย ${validAuthorizer.name} (${requesterPosition})`
             : null,
           lender_signature: isPreApproved ? body.lender_signature : null,
           lender_signed_at: isPreApproved ? nowIso : null,
@@ -2212,7 +2216,7 @@ function createApp({ config, db, storage }) {
         storageStats: buildStorageStats(storageMode),
         calculation: { duration: durationResult, risk: riskResult },
         message: isPreApproved
-          ? 'บันทึกข้อมูลการยืม LOTOTO และลายมือชื่อทั้ง 2 ฝ่ายลงระบบเรียบร้อยแล้ว'
+          ? 'บันทึกข้อมูลการยืม LOTOTO และลายมือชื่อผู้อนุญาตลงระบบเรียบร้อยแล้ว'
           : 'บันทึกข้อมูลการยืม LOTOTO เรียบร้อยแล้ว'
       });
     })
