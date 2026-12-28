@@ -2425,7 +2425,7 @@ test('Single-call /api/auth/init, /api/bootstrap, and enriched mutation payloads
   assert.equal(delRes.data.updatedEquipment[0].equipment_status, 'AVAILABLE');
   assert.ok(delRes.data.storageStats);
 
-  // 8. Lead / Shift Lead (even OPERATOR account) records borrow with ONLY authorizer signature, NO borrower signature, NO password
+  // 8. Lead / Shift Lead (even OPERATOR account) records borrow with borrower self-signature + authorizer signature, NO password
   const leadBorrowRes = await jsonFetch(`${baseUrl}/api/requests`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${opToken}` },
@@ -2437,8 +2437,7 @@ test('Single-call /api/auth/init, /api/bootstrap, and enriched mutation payloads
       machine_position: 'ช่างซ่อมบำรุง',
       lototo_codes: [{ code: 'E 992', label: 'E 992', key_type: 'ELECTRIC', color: 'สีฟ้า' }],
       work_description: 'Lead records borrow on behalf of maintenance tech without phone',
-      borrower_signature: null,
-      borrower_signed_at: null,
+      borrower_signature: 'data:image/png;base64,iVBORw0KGgo=',
       approval_status: 'APPROVED',
       approver_id: regRes.data.user.id,
       lender_signature: 'data:image/png;base64,iVBORw0KGgo='
@@ -2448,7 +2447,7 @@ test('Single-call /api/auth/init, /api/bootstrap, and enriched mutation payloads
   assert.equal(leadBorrowRes.data.request.position, 'Shift Lead');
   assert.equal(leadBorrowRes.data.request.machine_position, 'ช่างซ่อมบำรุง');
   assert.equal(leadBorrowRes.data.request.approval_status, 'APPROVED');
-  assert.equal(leadBorrowRes.data.request.borrower_signature, null);
+  assert.ok(leadBorrowRes.data.request.borrower_signature);
   assert.ok(leadBorrowRes.data.request.lender_signature);
   assert.equal(leadBorrowRes.data.request.approver_name, 'หัวหน้ากะ Shift Lead');
   assert.equal(leadBorrowRes.data.updatedEquipment[0].equipment_status, 'LOCKED');
