@@ -182,6 +182,19 @@ const ApiClient = {
     });
   },
 
+  async updateEquipment(id, eqData) {
+    return this.request(`/equipment/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: eqData
+    });
+  },
+
+  async deleteEquipment(id) {
+    return this.request(`/equipment/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+  },
+
   async getWorkAreas() {
     const data = await this.request('/work-areas');
     if (!data.success) throw new Error(data.message || 'ไม่สามารถโหลดข้อมูลพื้นที่การทำงานได้');

@@ -680,6 +680,20 @@ class DatabaseService {
     return res.recordset.map(mapEquipmentRow);
   }
 
+  async findEquipmentById(id) {
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .query(`
+        SELECT e.*, u.name AS current_borrower_name
+        FROM dbo.LototoEquipment e
+        LEFT JOIN dbo.Users u ON e.current_borrower_id = u.id
+        WHERE e.id = @id
+      `);
+    return mapEquipmentRow(res.recordset[0]);
+  }
+
   async findEquipmentByCode(lototoCode) {
     const pool = await this.getPool();
     const res = await pool
@@ -719,6 +733,46 @@ class DatabaseService {
         )
       `);
     return this.findEquipmentByCode(eqObj.lototo_code);
+  }
+
+  async updateEquipment(id, fields) {
+    const pool = await this.getPool();
+    const now = new Date();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .input('lototo_code', sql.NVarChar(50), fields.lototo_code)
+      .input('name', sql.NVarChar(120), fields.name)
+      .input('category', sql.NVarChar(50), fields.category)
+      .input('color', sql.NVarChar(30), fields.color || null)
+      .input('storage_location', sql.NVarChar(100), fields.storage_location)
+      .input('notes', sql.NVarChar(255), fields.notes || null)
+      .input('now', sql.DateTime2, now)
+      .query(`
+        UPDATE dbo.LototoEquipment
+        SET lototo_code = @lototo_code,
+            name = @name,
+            category = @category,
+            color = @color,
+            storage_location = @storage_location,
+            notes = @notes,
+            updated_at = @now
+        WHERE id = @id
+      `);
+    if (!res.rowsAffected[0]) return null;
+    return this.findEquipmentById(id);
+  }
+
+  async deleteEquipment(id) {
+    const existing = await this.findEquipmentById(id);
+    if (!existing) return null;
+    const pool = await this.getPool();
+    const res = await pool
+      .request()
+      .input('id', sql.NVarChar(50), id)
+      .query('DELETE FROM dbo.LototoEquipment WHERE id = @id');
+    if (!res.rowsAffected[0]) return null;
+    return existing;
   }
 
   async listWorkAreas() {

@@ -168,6 +168,18 @@ class InMemorySqlDbDouble {
     });
   }
 
+  async findEquipmentById(id) {
+    const eq = this.equipment.find(e => e.id === id);
+    if (!eq) return null;
+    const borrower = eq.current_borrower_id
+      ? this.users.find(u => u.id === eq.current_borrower_id)
+      : null;
+    return {
+      ...eq,
+      current_borrower_name: borrower ? borrower.name : null
+    };
+  }
+
   async findEquipmentByCode(lototoCode) {
     const eq = this.equipment.find(e => e.lototo_code === lototoCode);
     if (!eq) return null;
@@ -189,6 +201,29 @@ class InMemorySqlDbDouble {
     };
     this.equipment.push(record);
     return this.findEquipmentByCode(record.lototo_code);
+  }
+
+  async updateEquipment(id, fields) {
+    const idx = this.equipment.findIndex(e => e.id === id);
+    if (idx === -1) return null;
+    this.equipment[idx] = {
+      ...this.equipment[idx],
+      lototo_code: fields.lototo_code,
+      name: fields.name,
+      category: fields.category,
+      color: fields.color || null,
+      storage_location: fields.storage_location,
+      notes: fields.notes || null,
+      updated_at: new Date().toISOString()
+    };
+    return this.findEquipmentById(id);
+  }
+
+  async deleteEquipment(id) {
+    const idx = this.equipment.findIndex(e => e.id === id);
+    if (idx === -1) return null;
+    const [removed] = this.equipment.splice(idx, 1);
+    return { ...removed, current_borrower_name: null };
   }
 
   async listWorkAreas() {
@@ -2451,4 +2486,165 @@ test('Single-call /api/auth/init, /api/bootstrap, and enriched mutation payloads
   assert.ok(leadBorrowRes.data.request.lender_signature);
   assert.equal(leadBorrowRes.data.request.approver_name, 'หัวหน้ากะ Shift Lead');
   assert.equal(leadBorrowRes.data.updatedEquipment[0].equipment_status, 'LOCKED');
+
+  // 9. Admin adds equipment linked directly to an existing machine (normalizes e995 -> E 995 + preserves note)
+  const addLinkedEqRes = await jsonFetch(`${baseUrl}/api/equipment`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      lototo_code: 'e995',
+      name: 'กุญแจไฟฟ้า E 995 (สีฟ้า)',
+      category: 'กุญแจไฟฟ้า',
+      color: 'สีฟ้า',
+      storage_location: 'PD1 Pack / LINE ICE',
+      link_machine_id: machineId,
+      link_positions: ['ช่างซ่อมบำรุง', 'พนักงานคุมเครื่อง'],
+      key_label_note: 'Main Power'
+    }
+  });
+  assert.equal(addLinkedEqRes.status, 201);
+  assert.equal(addLinkedEqRes.data.equipment.lototo_code, 'E 995');
+  assert.ok(addLinkedEqRes.data.updatedMachine);
+  assert.equal(addLinkedEqRes.data.updatedMachine.id, machineId);
+  const maintMapAfterAdd = addLinkedEqRes.data.updatedMachine.position_mappings.find(m => m.position_name === 'ช่างซ่อมบำรุง');
+  const opMapAfterAdd = addLinkedEqRes.data.updatedMachine.position_mappings.find(m => m.position_name === 'พนักงานคุมเครื่อง');
+  assert.ok(maintMapAfterAdd.electric_keys.includes('E 995 (Main Power)'));
+  assert.ok(opMapAfterAdd.electric_keys.includes('E 995 (Main Power)'));
+  const eq995Id = addLinkedEqRes.data.equipment.id;
+
+  // OPERATOR cannot edit or delete equipment
+  const opEditEqRes = await jsonFetch(`${baseUrl}/api/equipment/${encodeURIComponent(eq995Id)}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${opToken}` },
+    body: { lototo_code: 'E 996', name: 'Nope', category: 'กุญแจไฟฟ้า', storage_location: 'PD1 Pack / LINE ICE' }
+  });
+  assert.equal(opEditEqRes.status, 403);
+
+  const opDelEqRes = await jsonFetch(`${baseUrl}/api/equipment/${encodeURIComponent(eq995Id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${opToken}` }
+  });
+  assert.equal(opDelEqRes.status, 403);
+
+  // 10. Admin renames equipment code E 995 -> E 996 and syncs linked machines while preserving (Main Power) note
+  const renameEqRes = await jsonFetch(`${baseUrl}/api/equipment/${encodeURIComponent(eq995Id)}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      lototo_code: 'e996',
+      name: 'กุญแจไฟฟ้า E 996 (สีฟ้า)',
+      category: 'กุญแจไฟฟ้า',
+      color: 'สีฟ้า',
+      storage_location: 'PD1 Pack / LINE ICE',
+      sync_machines: true
+    }
+  });
+  assert.equal(renameEqRes.status, 200);
+  assert.equal(renameEqRes.data.equipment.lototo_code, 'E 996');
+  assert.equal(renameEqRes.data.previousCode, 'E 995');
+  assert.equal(renameEqRes.data.updatedMachines.length, 1);
+  const renamedMaint = renameEqRes.data.updatedMachines[0].position_mappings.find(m => m.position_name === 'ช่างซ่อมบำรุง');
+  assert.ok(renamedMaint.electric_keys.includes('E 996 (Main Power)'));
+  assert.ok(!renamedMaint.electric_keys.some(k => k.includes('E 995')));
+
+  // Duplicate code rename rejected with 409
+  const dupRenameRes = await jsonFetch(`${baseUrl}/api/equipment/${encodeURIComponent(eq995Id)}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      lototo_code: 'E 991',
+      name: 'Duplicate',
+      category: 'กุญแจไฟฟ้า',
+      storage_location: 'PD1 Pack / LINE ICE'
+    }
+  });
+  assert.equal(dupRenameRes.status, 409);
+
+  // LOCKED equipment (E 992) cannot be renamed or deleted while locked
+  const eqListRes = await jsonFetch(`${baseUrl}/api/equipment`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  const eq992 = eqListRes.data.equipment.find(e => e.lototo_code === 'E 992');
+  assert.ok(eq992);
+  assert.equal(eq992.equipment_status, 'LOCKED');
+
+  const renameLockedRes = await jsonFetch(`${baseUrl}/api/equipment/${encodeURIComponent(eq992.id)}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      lototo_code: 'E 998',
+      name: 'Locked Rename',
+      category: 'กุญแจไฟฟ้า',
+      storage_location: 'PD1 Pack / LINE ICE'
+    }
+  });
+  assert.equal(renameLockedRes.status, 409);
+
+  const deleteLockedRes = await jsonFetch(`${baseUrl}/api/equipment/${encodeURIComponent(eq992.id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(deleteLockedRes.status, 409);
+
+  // 11. Admin deletes AVAILABLE equipment E 996 and unlinks it from linked machines
+  const deleteEqRes = await jsonFetch(`${baseUrl}/api/equipment/${encodeURIComponent(eq995Id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(deleteEqRes.status, 200);
+  assert.equal(deleteEqRes.data.deleted.lototo_code, 'E 996');
+  assert.equal(deleteEqRes.data.updatedMachines.length, 1);
+  const maintAfterDel = deleteEqRes.data.updatedMachines[0].position_mappings.find(m => m.position_name === 'ช่างซ่อมบำรุง');
+  const opAfterDel = deleteEqRes.data.updatedMachines[0].position_mappings.find(m => m.position_name === 'พนักงานคุมเครื่อง');
+  assert.ok(!maintAfterDel.electric_keys.some(k => k.includes('E 996')));
+  assert.equal(opAfterDel, undefined);
+
+  // 12. Updating a machine with remove_unused_equipment=true removes orphaned keys while preserving shared keys
+  const sharedMachineRes = await jsonFetch(`${baseUrl}/api/machines`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      name: 'Test Shared Key Machine',
+      work_area_id: lineIceArea.id,
+      position_mappings: [
+        {
+          position_name: 'ช่างซ่อมบำรุง',
+          electric_keys: ['E 991'],
+          pneumatic_keys: [],
+          accessories: []
+        }
+      ]
+    }
+  });
+  assert.equal(sharedMachineRes.status, 201);
+
+  const replaceKeysRes = await jsonFetch(`${baseUrl}/api/machines/${encodeURIComponent(machineId)}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: {
+      name: 'Test Wrapper Line Ice',
+      work_area_id: lineIceArea.id,
+      remove_unused_equipment: true,
+      position_mappings: [
+        {
+          position_name: 'ช่างซ่อมบำรุง',
+          electric_keys: ['E 992', 'E 997'],
+          pneumatic_keys: [],
+          accessories: ['ป้าย']
+        }
+      ]
+    }
+  });
+  assert.equal(replaceKeysRes.status, 200);
+  assert.ok(replaceKeysRes.data.createdEquipment.some(e => e.lototo_code === 'E 997'));
+  assert.deepEqual(replaceKeysRes.data.removedEquipmentCodes, ['V 991']);
+
+  const eqAfterCleanupRes = await jsonFetch(`${baseUrl}/api/equipment`, {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  const codesAfterCleanup = new Set(eqAfterCleanupRes.data.equipment.map(e => e.lototo_code));
+  assert.ok(codesAfterCleanup.has('E 997'));
+  assert.ok(codesAfterCleanup.has('E 991'));
+  assert.ok(!codesAfterCleanup.has('V 991'));
+  assert.ok(!codesAfterCleanup.has('E 996'));
 });

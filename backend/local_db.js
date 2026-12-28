@@ -1097,6 +1097,19 @@ class LocalDatabaseService {
       });
   }
 
+  async findEquipmentById(id) {
+    await this.ensureLoaded();
+    const eq = this.state.equipment.find(e => e.id === id);
+    if (!eq) return null;
+    const borrower = eq.current_borrower_id
+      ? this.state.users.find(u => u.id === eq.current_borrower_id)
+      : null;
+    return {
+      ...eq,
+      current_borrower_name: borrower ? borrower.name : null
+    };
+  }
+
   async findEquipmentByCode(lototoCode) {
     await this.ensureLoaded();
     const target = String(lototoCode || '').trim().toUpperCase();
@@ -1131,6 +1144,40 @@ class LocalDatabaseService {
       this.state.equipment.push(record);
       await this.persistState();
       return { ...record, current_borrower_name: null };
+    });
+  }
+
+  async updateEquipment(id, fields) {
+    return this.withLock(async () => {
+      const idx = this.state.equipment.findIndex(e => e.id === id);
+      if (idx === -1) return null;
+      const now = new Date().toISOString();
+      this.state.equipment[idx] = {
+        ...this.state.equipment[idx],
+        lototo_code: fields.lototo_code,
+        name: fields.name,
+        category: fields.category,
+        color: fields.color || null,
+        storage_location: fields.storage_location,
+        notes: fields.notes || null,
+        updated_at: now
+      };
+      await this.persistState();
+      const updated = this.state.equipment[idx];
+      const borrower = updated.current_borrower_id
+        ? this.state.users.find(u => u.id === updated.current_borrower_id)
+        : null;
+      return { ...updated, current_borrower_name: borrower ? borrower.name : null };
+    });
+  }
+
+  async deleteEquipment(id) {
+    return this.withLock(async () => {
+      const idx = this.state.equipment.findIndex(e => e.id === id);
+      if (idx === -1) return null;
+      const [removed] = this.state.equipment.splice(idx, 1);
+      await this.persistState();
+      return { ...removed, current_borrower_name: null };
     });
   }
 
